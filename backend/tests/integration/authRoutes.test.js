@@ -30,7 +30,14 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
 
     beforeAll(async () => {
         if (mongoose.connection.readyState !== 1) {
-            await mongoose.connect(testMongoUri, { serverSelectionTimeoutMS: 5000 });
+            await mongoose.connect(testMongoUri, {
+                serverSelectionTimeoutMS: 5000,
+                // mongodb@7.7 loads `os` with a dynamic import. Jest's CommonJS
+                // runtime rejects that, so the handshake goes out without driver
+                // metadata and the server refuses it (error 183). Supplying the
+                // adapter keeps this suite running against a real MongoDB.
+                runtimeAdapters: { os: require("os") }
+            });
         }
         await User.deleteMany({ email: testUser.email });
     }, 30000);
