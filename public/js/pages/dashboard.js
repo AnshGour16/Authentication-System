@@ -170,8 +170,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (newPassword.length < 6) {
-                window.ui.showToast('New password must contain at least 6 characters', 'error');
+            const policy = window.ui.evaluatePassword(newPassword);
+            const allRulesPass = Object.values(policy.rules).every(Boolean);
+            if (!allRulesPass) {
+                window.ui.showToast('Password must be 8+ characters with upper, lower, number, and symbol', 'error');
                 return;
             }
 
@@ -185,8 +187,14 @@ document.addEventListener('DOMContentLoaded', () => {
             window.ui.setLoading(btn, false, 'Update Password');
 
             if (result.ok) {
-                window.ui.showToast('Password changed successfully', 'success');
+                // The server rotated tokenVersion and returned a fresh token.
+                if (result.data.token && result.data.user) {
+                    currentUser = result.data.user;
+                    window.authService.setSession(result.data.token, currentUser);
+                }
+                window.ui.showToast('Password changed successfully. Other sessions were signed out.', 'success');
                 pwdForm.reset();
+                loadSessionHistory();
             } else {
                 window.ui.showToast(result.data.message || 'Error changing password', 'error');
             }
@@ -203,25 +211,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const result = await window.apiClient.get('/api/auth/sessions');
 
-        if (result.ok && result.data.sessions) {
-            const current = result.data.sessions.current || {};
-            if (activeIp) activeIp.textContent = current.ip || '127.0.0.1';
+        if (result.ok && result.data.currentSession) {
+            const current = result.data.currentSession;
+            if (activeIp) activeIp.textContent = current.ip || 'unknown';
             if (activeDevice) activeDevice.textContent = current.device || 'Browser';
 
-            const history = result.data.sessions.history || [];
+            const history = result.data.history || [];
             if (!history.length) {
                 tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">No recorded security events.</td></tr>`;
                 return;
             }
 
+            const esc = (value) => window.ui.escapeHtml(value);
             tbody.innerHTML = history.map(item => `
                 <tr>
-                    <td class="text-muted font-monospace">${new Date(item.timestamp).toLocaleString()}</td>
-                    <td class="font-monospace">${item.ip || '127.0.0.1'}</td>
-                    <td class="text-muted">${item.device || 'Browser'}</td>
+                    <td class="text-muted font-monospace">${esc(new Date(item.timestamp).toLocaleString())}</td>
+                    <td class="font-monospace">${esc(item.ip || 'unknown')}</td>
+                    <td class="text-muted">${esc(item.device || 'Browser')}</td>
                     <td>
                         <span class="status-chip ${item.status === 'failed' ? 'status-chip-danger' : 'status-chip-success'}">
-                            ${item.status.toUpperCase()}
+                            ${esc((item.status || 'unknown').toUpperCase())}
                         </span>
                     </td>
                 </tr>

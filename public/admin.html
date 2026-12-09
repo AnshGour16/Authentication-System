@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Administrator Portal — SecureAuth Platform</title>
+    <meta name="robots" content="noindex, nofollow">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,6 +53,13 @@
                 <i class="bi bi-arrow-clockwise"></i> Refresh Telemetry
             </button>
         </div>
+
+        <!-- Read-only notice shown only to the public demo admin -->
+        <div id="demo-mode-notice" class="alert-banner d-none" style="background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35); color: #c7d2fe;">
+            <i class="bi bi-eye"></i>
+            <span>You are signed in to the public demo. Accounts are read-only and this directory contains synthetic data only.</span>
+        </div>
+
 
         <!-- 5 KPI Metrics Row -->
         <div class="kpi-row" style="grid-template-columns: repeat(5, 1fr);">

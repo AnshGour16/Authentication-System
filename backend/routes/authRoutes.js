@@ -11,6 +11,7 @@ const {
     getSessions
 } = require("../controllers/authController");
 const authMiddleware = require("../middleware/authMiddleware");
+const demoReadOnly = require("../middleware/demoMiddleware");
 const { authLimiter, otpLimiter } = require("../middleware/rateLimiter");
 
 const router = express.Router();
@@ -24,8 +25,8 @@ router.post("/reset-password", otpLimiter, resetPassword);
 
 // Protected Routes (Require Valid Bearer Token)
 router.get("/profile", authMiddleware, getProfile);
-router.put("/profile", authMiddleware, updateProfile);
-router.post("/change-password", authMiddleware, changePassword);
+router.put("/profile", authMiddleware, demoReadOnly, updateProfile);
+router.post("/change-password", authMiddleware, demoReadOnly, changePassword);
 router.get("/sessions", authMiddleware, getSessions);
 
 module.exports = router;

@@ -1,125 +1,134 @@
-# 🔐 SecureAuth — Full-Stack Enterprise Authentication & RBAC Platform (MongoDB Atlas & Mongoose)
+# SecureAuth — Full-Stack Authentication & RBAC Platform
 
-A secure, high-performance, and responsive **Full-Stack Authentication & Identity Management System** built with **Node.js, Express, MongoDB Atlas (Mongoose ODM), JWT, Bcrypt, and Nodemailer**. Featuring a complete multi-page architecture, Role-Based Access Control (RBAC), an interactive SaaS User Dashboard, an Admin Management Portal, an Interactive OpenAPI Documentation page with live testing console, and a comprehensive 5-tier security defense suite.
+A full-stack authentication and identity management project built with **Node.js, Express, MongoDB Atlas (Mongoose), JWT, bcrypt, and Nodemailer**. It includes a multi-page vanilla JavaScript frontend, role-based access control, an administrator console, OTP-based password recovery, and an interactive API console.
 
----
-
-## 🌟 Key Features & Architecture
-
-### 1. 🖥️ Multi-Page Web Application Suite
-- **`/` (Showcase Landing Page)**: Modern hero section, live security metrics, enterprise feature showcase, and architecture diagram.
-- **`/login` (Dedicated Sign-In Page)**:
-  - **1-Click Evaluator Demo Credentials**: Instant autofill buttons for `Admin Demo` and `User Demo` for viva evaluation.
-  - Brute-force lockout alerts with countdown timer.
-  - Password visibility toggle & "Remember Me" option.
-- **`/register` (Dedicated Sign-Up Page)**:
-  - **Real-Time Password Strength Meter**: Dynamic color-coded bar (Red -> Amber -> Blue -> Green) with live rule verification (8+ chars, uppercase, lowercase, numbers, symbols).
-  - Role selection for evaluator testing (`user` or `admin`).
-  - Confirm password validation.
-- **`/forgot-password` (3-Step OTP Wizard)**:
-  - Step 1: Registered email input with development OTP fallback display.
-  - Step 2: 6-digit auto-advancing, paste-enabled OTP inputs with a 60-second cooldown resend timer.
-  - Step 3: New password creation with confirmation.
-- **`/dashboard` (SaaS User Portal with Sidebar)**:
-  - **Overview**: Security health score (98%), active JWT status, member since date, and architecture highlights.
-  - **Profile Settings**: Update display name, view registered email & role.
-  - **Security Center**: Change Password form (verifies current password before updating) and Active Session tracker with recent login history (IP, device, timestamp, status).
-  - **Token & API Playground**: Live JWT Bearer token viewer with copy button, decoded token claims inspector, and live "Test Protected Profile" request simulator.
-- **`/admin` (Admin Management Portal — RBAC Protected)**:
-  - **KPI Metrics**: Total Users, Active Users, Administrators, New Registrations (24h), and Locked Accounts.
-  - **User Directory Table**: Real-time search filter by name or email, role toggle (Promote to Admin / Demote to User), account status toggle (Activate / Suspend), and secure user deletion.
-  - **System-Wide Security Audit Trail**: Live log of all user authentication events with IP, client device, and status.
-- **`/docs` (Interactive API Documentation)**:
-  - Swagger-style interactive playground where examiners can test any REST endpoint live and inspect the real JSON response and HTTP status codes.
+The live deployment is a **portfolio demo**. Demo accounts are intentionally public and read-only; do not treat the demo database as a place for real personal data.
 
 ---
 
-### 2. 🛡️ Enterprise Security Hardening
-1. **Role-Based Access Control (RBAC)**: Segregated permissions using `authorizeRoles("admin")` middleware preventing unauthorized access to administrative endpoints.
-2. **Account Lockout Defense**: Automatically locks an account for 15 minutes after 5 consecutive incorrect login passwords, defeating credential stuffing and dictionary attacks.
-3. **Password Hashing**: Salted and hashed with `bcrypt` (10 rounds) before storage. Length strictly capped at 128 characters to prevent ReDoS / CPU exhaustion.
-4. **Brute-Force OTP Lockout**: Invalidation and purge of OTP after 5 consecutive incorrect verification attempts.
-5. **Single-Use Replay Attack Defense**: OTP fields are wiped from MongoDB (`otp: null, otpExpiresAt: null, otpAttempts: 0`) immediately upon password update.
-6. **Time-To-Live (TTL)**: OTP codes strictly expire in 10 minutes.
-7. **Multi-Tier Rate Limiting**: `express-rate-limit` protects against DDoS and credential stuffing on General APIs (100 req/15m), Auth endpoints (30 req/15m), and OTP endpoints (10 req/15m).
-8. **HTTP Security Headers (Helmet)**: Strict CSP, framing restrictions (clickjacking defense), `X-Content-Type-Options: nosniff`, and hiding `X-Powered-By`.
-9. **NoSQL Injection Prevention**: Strict type-checking rejects query operator injection payloads.
-10. **Payload Size Capping**: Limits JSON payloads to 20kb to prevent Denial of Service (DoS) memory exhaustion.
-11. **JWT Verification**: Protected endpoints validate tokens using `jsonwebtoken` and reject expired, forged, or malformed tokens.
-12. **ObjectId Validation**: Prevents `CastError` vulnerabilities by validating MongoDB ObjectIds before database lookups.
-13. **DOM XSS Defense**: Safe DOM node creation for UI notifications.
+## Live demo
+
+- **Landing page:** https://authentication-system-gules.vercel.app/
+- **API console:** https://authentication-system-gules.vercel.app/docs
+- **Demo admin:** `admin@demo.com` / `AdminPass123!` (read-only)
+- **Demo user:** `user@demo.com` / `UserPass123!` (read-only)
+
+Demo accounts cannot change passwords, edit profiles, or perform admin mutations. Register your own account to exercise the write flows.
 
 ---
 
-## 🛠️ Tech Stack
+## Features
+
+### Authentication
+- Registration with server-side password policy (8+ characters, upper, lower, number, symbol).
+- bcrypt hashing with cost factor 12.
+- JWT access tokens (24h) with a `tokenVersion` claim.
+- Account lockout after 5 consecutive failed logins (15 minutes).
+- Login history with IP address, device, timestamp, and success/failure status.
+- OTP-based password recovery with a 10-minute expiry, single-use codes, and a 5-attempt limit.
+- Generic password-recovery responses to prevent account enumeration.
+- Server-side rejection of HTML delimiters in names and email addresses.
+
+### Authorization
+- Public registration always creates a `user`; the API ignores any `role` supplied by the client.
+- Admins are provisioned through the seed script or a trusted back-office flow.
+- Every protected request re-loads the user from MongoDB. Role, active status, and `tokenVersion` are read from the database, not trusted from the JWT.
+- Demotions, suspensions, deletions, password changes, and password resets invalidate existing tokens immediately.
+- Read-only demo accounts are enforced by middleware.
+
+### Frontend pages
+- `/` — landing page and live feature overview.
+- `/login` — sign-in with demo credential autofill and lockout feedback.
+- `/register` — account creation with a live password-strength meter. No role selector: all public sign-ups are standard users.
+- `/forgot-password` — three-step OTP reset wizard.
+- `/dashboard` — profile settings, password change, JWT inspector, protected-endpoint tester, and login/session history.
+- `/admin` — KPI cards, searchable user directory, role/status controls, deletion, and audit log.
+- `/docs` — interactive API console that can execute requests against the live backend.
+
+### Security headers and API behavior
+- Helmet with a strict Content-Security-Policy (`script-src 'self'`, no inline scripts), frame denial, referrer policy, and MIME sniffing protection.
+- Security headers for static pages via `vercel.json` (including HSTS on Vercel).
+- CORS allowlist via `CORS_ORIGINS`; same-origin by default.
+- JSON 404 responses for unknown `/api/*` routes.
+- 20 KB JSON/urlencoded payload cap.
+- Input type checks that reject NoSQL operator injection.
+- Escaped output for every value rendered into HTML.
+- Health endpoint that never exposes the database host or connection string.
+
+---
+
+## Tech stack
 
 | Layer | Technology |
 | :--- | :--- |
-| **Backend** | Node.js, Express.js (v5.2.1) |
-| **Database** | MongoDB Atlas Cloud / Local MongoDB (via `mongoose` ODM v9.11.4) |
-| **Authentication & RBAC** | JSON Web Tokens (`jsonwebtoken`), Bcrypt (`bcrypt`), Custom RBAC Middleware |
-| **Email Delivery** | Nodemailer (Pooled Gmail SMTP / Direct SSL Port 465) |
-| **Testing** | Jest, Supertest (TDD methodology) |
-| **Frontend** | Vanilla HTML5, Modern CSS (Glassmorphism Dark System), Vanilla JavaScript, Lucide Icons |
-| **Deployment** | Vercel Serverless Ready (`vercel.json`, `api/index.js`) |
+| Backend | Node.js, Express 5 |
+| Database | MongoDB Atlas or local MongoDB via Mongoose |
+| Auth & RBAC | `jsonwebtoken`, `bcrypt`, custom middleware |
+| Email | Nodemailer (SMTP) |
+| Frontend | HTML5, CSS, vanilla JavaScript, Bootstrap Icons |
+| Tests | Jest, Supertest |
+| Deployment | Vercel serverless (`api/index.js`, `vercel.json`) |
 
 ---
 
-## 📁 Project Directory Structure
+## Project structure
 
 ```text
 Authentication-Project/
 ├── api/
-│   └── index.js               # Vercel serverless entry point
+│   └── index.js                  # Vercel serverless entry point
 ├── backend/
-│   ├── config/
-│   │   └── db.js              # MongoDB connection via Mongoose
+│   ├── config/db.js              # MongoDB connection
 │   ├── controllers/
-│   │   ├── authController.js  # Register, Login, OTP, Profile, Change Password, Sessions
-│   │   └── adminController.js # Admin stats, User management, Status/Role toggle, Audit logs
+│   │   ├── authController.js     # Register, login, OTP, profile, sessions
+│   │   └── adminController.js    # Stats, user management, audit logs
 │   ├── middleware/
-│   │   ├── authMiddleware.js  # JWT Bearer token verification middleware
-│   │   ├── roleMiddleware.js  # Role-Based Access Control (RBAC) middleware
-│   │   └── rateLimiter.js     # Multi-tier express-rate-limit middleware
-│   ├── models/
-│   │   └── User.js            # User Schema (role, isActive, lockUntil, loginHistory)
-│   ├── public/                # Static multi-page web application
+│   │   ├── authMiddleware.js     # JWT + database-backed authorization
+│   │   ├── roleMiddleware.js     # RBAC role checks
+│   │   ├── demoMiddleware.js     # Read-only demo guard
+│   │   └── rateLimiter.js        # Per-instance rate limiting
+│   ├── models/User.js            # User schema and serialization rules
 │   ├── routes/
-│   │   ├── authRoutes.js      # Public & protected authentication endpoints
-│   │   └── adminRoutes.js     # Admin RBAC protected endpoints
-│   ├── tests/                 # TDD Automated Testing Suite
-│   │   ├── unit/              # Unit tests (roleMiddleware, authMiddleware, User model, etc.)
-│   │   └── integration/       # End-to-end HTTP API integration tests
+│   │   ├── authRoutes.js
+│   │   └── adminRoutes.js
+│   ├── tests/
+│   │   ├── unit/
+│   │   └── integration/          # Gated; requires a disposable database
 │   ├── utils/
-│   │   └── sendEmail.js       # Pooled Nodemailer email sender utility
-│   ├── .env                   # Environment variables (Ignored in Git)
-│   ├── .env.example           # Template for environment variables
-│   ├── package.json           # Backend dependencies and scripts
-│   └── server.js              # Express server & clean multi-page routing
-├── public/                    # Root static assets for Vercel deployment
-│   ├── index.html             # Showcase Landing Page
-│   ├── login.html             # Dedicated Login Page with 1-Click Demo Pills
-│   ├── register.html          # Registration Page with Password Strength Meter
-│   ├── forgot-password.html   # 3-Step OTP Password Reset Wizard
-│   ├── dashboard.html         # SaaS User Portal with Sidebar
-│   ├── admin.html             # Admin Management Portal (RBAC)
-│   ├── docs.html              # Interactive API Docs & Live Tester
-│   ├── auth-helper.js         # Shared client authentication utilities
-│   └── style.css              # Glassmorphic Design System
-├── package.json               # Root package script runner
-├── vercel.json                # Vercel deployment routing configuration
-└── README.md                  # Comprehensive Documentation
+│   │   ├── escapeHtml.js
+│   │   ├── passwordPolicy.js
+│   │   ├── sendEmail.js
+│   │   └── token.js
+│   ├── seed.js                   # Demo account provisioning
+│   ├── server.js                 # Express app and static routing
+│   └── .env.example
+├── public/                       # Single source of truth for the frontend
+│   ├── index.html
+│   ├── login.html
+│   ├── register.html
+│   ├── forgot-password.html
+│   ├── dashboard.html
+│   ├── admin.html
+│   ├── docs.html
+│   ├── robots.txt
+│   ├── sitemap.xml
+│   ├── style.css
+│   └── js/
+├── package.json
+├── vercel.json
+└── README.md
 ```
 
 ---
 
-## ⚙️ Installation & Setup
+## Setup
 
 ### 1. Prerequisites
-- [Node.js](https://nodejs.org/) (v18+ recommended)
-- [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) Account or Local MongoDB Server
+- Node.js 18+
+- MongoDB Atlas account or a local MongoDB server
 
-### 2. Clone & Install Dependencies
+### 2. Install
+
 ```bash
 git clone https://github.com/AnshGour16/Authentication-System.git
 cd Authentication-System
@@ -128,80 +137,157 @@ cd backend
 npm install
 ```
 
-### 3. Configure Environment Variables
-Create a `.env` file in the `backend/` directory based on `.env.example`:
+### 3. Configure environment
+
+Copy `backend/.env.example` to `backend/.env` and fill in at least:
 
 ```env
-# MongoDB Atlas Connection URI
-MONGO_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/authentication_db?retryWrites=true&w=majority
-PORT=5000
-
-# JWT Secret Key
-JWT_SECRET=your_super_secret_jwt_key_here
-
-# Nodemailer Email Configuration (For Sending Real OTPs)
-EMAIL_USER=your_email@gmail.com
-EMAIL_PASS=your_16_digit_gmail_app_password
-EMAIL_SERVICE=gmail
+NODE_ENV=development
+MONGO_URI=mongodb+srv://<username>:<password>@<cluster>/authentication_db
+JWT_SECRET=<long-random-secret>
+EMAIL_USER=<smtp-user>
+EMAIL_PASS=<smtp-app-password>
 ```
 
----
+Generate a JWT secret with:
 
-## 🚀 Running the Project
+```bash
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
 
-### Start Development Server:
+Optional settings:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `CORS_ORIGINS` | Comma-separated extra allowed origins; same-origin by default |
+| `DEMO_READ_ONLY` | `true` (default) blocks mutations for demo accounts |
+| `JWT_EXPIRES_IN` | Access-token lifetime, default `24h` |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Override demo admin credentials |
+| `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` | Override demo user credentials |
+
+### 4. Seed demo accounts
+
+```bash
+npm run seed
+```
+
+The seed script creates or updates:
+
+- the two read-only demo login accounts, and
+- eight fake directory users (`@example.com`) with synthetic login history, one suspended account, and one locked account, so the admin table and audit log are populated.
+
+Every seeded account is flagged `isDemo`, so the public demo admin sees only demo data. The script never deletes other users and never creates a real administrator. Run it against a development or demo database, not a production dataset containing real personal data.
+
+### 5. Run
+
 ```bash
 npm run dev
 ```
 
-### Run Unit Tests:
+Pages:
+
+- `http://localhost:5000/`
+- `http://localhost:5000/login`
+- `http://localhost:5000/register`
+- `http://localhost:5000/forgot-password`
+- `http://localhost:5000/dashboard`
+- `http://localhost:5000/admin`
+- `http://localhost:5000/docs`
+
+---
+
+## Tests
+
+Run the unit suite (no database required):
+
 ```bash
 cd backend
 npx jest tests/unit
 ```
 
-### Accessing the Web Pages:
-Navigate to any of the following URLs in your browser:
-- 👉 **Landing Page**: `http://localhost:5000/`
-- 👉 **Sign In**: `http://localhost:5000/login`
-- 👉 **Create Account**: `http://localhost:5000/register`
-- 👉 **Forgot Password**: `http://localhost:5000/forgot-password`
-- 👉 **User Dashboard**: `http://localhost:5000/dashboard`
-- 👉 **Admin Portal**: `http://localhost:5000/admin`
-- 👉 **Interactive API Docs**: `http://localhost:5000/docs`
+Integration tests are skipped by default and refuse to run unless both variables point at a **disposable** database:
+
+```bash
+RUN_INTEGRATION_TESTS=true MONGO_URI_TEST=mongodb://127.0.0.1:27017/secureauth_test npx jest tests/integration
+```
+
+The integration suite never reads `MONGO_URI`, so it cannot accidentally touch the production Atlas cluster.
+
+Coverage focuses on:
+
+- registration ignoring client-supplied roles
+- password policy enforcement
+- bcrypt cost
+- JWT `tokenVersion` and database-backed roles
+- demoted/suspended users losing access
+- demo read-only enforcement
+- HTML escaping
+- JSON 404s and security headers
 
 ---
 
-## 📡 REST API Reference
+## API reference
 
-### 1. Public Authentication Routes (`/api/auth`)
-| Method | Endpoint | Description | Access |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Register new user with password hashing & role | Public |
-| `POST` | `/api/auth/login` | Authenticate credentials; lockout on 5 fails; returns JWT | Public |
-| `POST` | `/api/auth/forgot-password` | Generate 6-digit OTP and send via SSL email | Public |
-| `POST` | `/api/auth/verify-otp` | Verify 6-digit OTP (invalidates after 5 bad attempts) | Public |
-| `POST` | `/api/auth/reset-password` | Reset password using verified OTP | Public |
+### Public (`/api/auth`)
 
-### 2. Protected User Routes (`/api/auth`) — Requires `Authorization: Bearer <token>`
-| Method | Endpoint | Description | Access |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/auth/profile` | Retrieve profile metadata, role, and last login | Authenticated |
-| `PUT` | `/api/auth/profile` | Update display name | Authenticated |
-| `POST` | `/api/auth/change-password` | Change password (verifies current password) | Authenticated |
-| `GET` | `/api/auth/sessions` | View active session details and login audit history | Authenticated |
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/register` | Create a standard user account |
+| `POST` | `/login` | Authenticate and receive a JWT |
+| `POST` | `/forgot-password` | Request a 6-digit OTP (generic response) |
+| `POST` | `/verify-otp` | Verify an OTP |
+| `POST` | `/reset-password` | Reset the password with a valid OTP |
 
-### 3. Administrative RBAC Routes (`/api/admin`) — Requires `role: admin`
-| Method | Endpoint | Description | Access |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/admin/stats` | System KPI counts (Total users, active, admins, locked) | Admin Only |
-| `GET` | `/api/admin/users` | List all users (supports `?search=` query) | Admin Only |
-| `PATCH` | `/api/admin/users/:id/role` | Promote/demote user role (`user` vs `admin`) | Admin Only |
-| `PATCH` | `/api/admin/users/:id/status` | Activate or suspend user account | Admin Only |
-| `DELETE` | `/api/admin/users/:id` | Permanently delete user | Admin Only |
-| `GET` | `/api/admin/audit-logs` | Retrieve system-wide security audit trail | Admin Only |
+### Authenticated (`/api/auth`, Bearer token)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/profile` | Current profile metadata |
+| `PUT` | `/profile` | Update display name |
+| `POST` | `/change-password` | Change password and receive a fresh token |
+| `GET` | `/sessions` | Current session and recent login history |
+
+### Admin (`/api/admin`, role `admin`)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/stats` | KPI counts |
+| `GET` | `/users` | User directory (`?search=`) |
+| `PATCH` | `/users/:id/role` | Promote/demote a user |
+| `PATCH` | `/users/:id/status` | Activate/suspend a user |
+| `DELETE` | `/users/:id` | Delete a user |
+| `GET` | `/audit-logs` | Recent authentication audit events |
+
+Demo accounts receive `403 demoReadOnly` on role, status, delete, profile-update, and change-password routes.
 
 ---
 
-## 📄 License
-This project is open-source and available under the ISC License.
+## Security decisions and trade-offs
+
+- **JWT in localStorage (current trade-off).** This avoids CSRF but exposes the token to XSS. Output is escaped on every renderer and the CSP blocks inline scripts, which reduces the risk. Moving to short-lived access tokens plus rotating refresh tokens in httpOnly cookies is the planned P1 improvement.
+- **Database-backed authorization.** Each protected request performs an indexed `findById`. This is slightly more expensive than trusting the token, but it makes demotions and suspensions effective immediately.
+- **bcrypt cost 12.** Chosen to balance resistance to offline cracking with serverless CPU limits.
+- **In-memory rate limiting.** Works for a single instance but not across multiple Vercel lambdas. Distributed limiting with Upstash Redis is planned.
+- **OTP storage.** Codes are generated with `crypto.randomInt` and stored in the user document with an expiry timestamp. A hashed code in a dedicated collection with a TTL index is planned.
+- **Demo isolation.** Demo accounts are flagged in the database and blocked by middleware. The demo database should still contain only fake data.
+
+---
+
+## Known limitations
+
+- Access tokens last 24 hours and there is no refresh-token rotation yet.
+- Logout clears the client token but does not revoke it server-side; `tokenVersion` revocation is used on password/session events.
+- Rate limiting is per instance, not distributed.
+- OTPs are stored in plaintext in the user document (short-lived, single-use).
+- The interactive `/docs` page is a hand-written console, not a generated OpenAPI/Swagger specification.
+- Admin provisioning is a seed script, not an invitation workflow.
+- Audit events are derived from login history; there is no separate immutable audit collection.
+- No email-verification step on registration.
+
+These are tracked for v1.1 rather than hidden.
+
+---
+
+## License
+
+ISC.

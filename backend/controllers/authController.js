@@ -1,8 +1,13 @@
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const bcrypt = require("bcrypt");
-const jwt = require("jsonwebtoken");
 const sendEmail = require("../utils/sendEmail");
+const { signToken } = require("../utils/token");
+const { validatePassword } = require("../utils/passwordPolicy");
+const escapeHtml = require("../utils/escapeHtml");
+
+const BCRYPT_ROUNDS = 12;
 
 // 1. REGISTER USER
 const register = async (req, res) => {
@@ -40,6 +45,15 @@ const register = async (req, res) => {
             });
         }
 
+        // Names are rendered in admin tables and emails. Reject HTML delimiters
+        // at the boundary; output escaping is still applied as defence in depth.
+        if (/[<>]/.test(trimmedName)) {
+            return res.status(400).json({
+                success: false,
+                message: "Name contains invalid characters"
+            });
+        }
+
         if (email.length > 255) {
             return res.status(400).json({
                 success: false,
@@ -48,7 +62,7 @@ const register = async (req, res) => {
         }
 
         // Email regex validation
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const emailRegex = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
         if (!emailRegex.test(email)) {
             return res.status(400).json({
                 success: false,
@@ -56,17 +70,11 @@ const register = async (req, res) => {
             });
         }
 
-        if (password.length < 6) {
+        const passwordError = validatePassword(password);
+        if (passwordError) {
             return res.status(400).json({
                 success: false,
-                message: "Password must be at least 6 characters long"
-            });
-        }
-
-        if (password.length > 128) {
-            return res.status(400).json({
-                success: false,
-                message: "Password cannot exceed 128 characters"
+                message: passwordError
             });
         }
 
@@ -82,10 +90,11 @@ const register = async (req, res) => {
         }
 
         // Hash password
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-        // Determine role (default: "user"; supports "admin" if explicitly passed for eval demo)
-        const role = (req.body.role && typeof req.body.role === "string" && req.body.role.toLowerCase() === "admin") ? "admin" : "user";
+        // Public registration can NEVER choose a role. Admins are provisioned
+        // separately (seed script / invite flow / trusted back office).
+        const role = "user";
 
         // Save new user in MongoDB
         const newUser = await User.create({
@@ -141,10 +150,19 @@ const login = async (req, res) => {
 
         const normalizedEmail = email.toLowerCase().trim();
 
-        // Find user in MongoDB
-        const user = await User.findOne({ email: normalizedEmail });
+        // Find user in MongoDB. password is select:false by default, so opt in
+        // explicitly for this comparison only.
+        const user = await User.findOne({ email: normalizedEmail }).select("+password");
 
         if (!user) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password"
+            });
+        }
+
+        // Defence in depth: a user without a stored hash can never authenticate.
+        if (!user.password) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password"
@@ -176,7 +194,9 @@ const login = async (req, res) => {
             user.password
         );
 
-        const clientIp = req.ip || req.headers["x-forwarded-for"] || "127.0.0.1";
+        // trust proxy is configured in server.js, so req.ip is the client IP
+        // (not a spoofable raw X-Forwarded-For header).
+        const clientIp = req.ip || "unknown";
         const clientDevice = req.headers["user-agent"] ? req.headers["user-agent"].substring(0, 80) : "Browser";
 
         if (!isPasswordCorrect) {
@@ -225,19 +245,8 @@ const login = async (req, res) => {
 
         await user.save();
 
-        // Generate JWT Token with user role
-        const token = jwt.sign(
-            {
-                id: user._id,
-                email: user.email,
-                name: user.name,
-                role: user.role || "user"
-            },
-            process.env.JWT_SECRET || "default_secret_key_change_in_production",
-            {
-                expiresIn: "24h"
-            }
-        );
+        // Generate JWT Token with user role and tokenVersion
+        const token = signToken(user);
 
         res.status(200).json({
             success: true,
@@ -249,6 +258,7 @@ const login = async (req, res) => {
                 email: user.email,
                 role: user.role || "user",
                 isActive: user.isActive !== false,
+                isDemo: Boolean(user.isDemo),
                 lastLogin: user.lastLogin
             }
         });
@@ -257,7 +267,7 @@ const login = async (req, res) => {
         console.error("Login Error:", error);
         res.status(500).json({
             success: false,
-            message: error.message || "Internal Server Error"
+            message: "Internal Server Error"
         });
     }
 };
@@ -284,15 +294,27 @@ const forgotPassword = async (req, res) => {
         const normalizedEmail = email.toLowerCase().trim();
         const user = await User.findOne({ email: normalizedEmail });
 
+        // Always return the same response whether or not the account exists.
+        // This prevents account enumeration. In development, the OTP is echoed
+        // back so the flow can be tested without SMTP. In production it never is.
+        const genericResponse = {
+            success: true,
+            message: "If an account exists for that email, a verification code has been sent."
+        };
+
         if (!user) {
-            return res.status(404).json({
-                success: false,
-                message: "No account found with this email address"
-            });
+            return res.status(200).json(genericResponse);
         }
 
-        // Generate 6-digit secure OTP
-        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        // Demo accounts are read-only. Do not let a visitor reset their
+        // password and break the shared demo for everyone else.
+        const demoReadOnly = process.env.DEMO_READ_ONLY !== "false";
+        if (user.isDemo && demoReadOnly) {
+            return res.status(200).json(genericResponse);
+        }
+
+        // Generate 6-digit secure OTP (crypto.randomInt is CSPRNG-backed).
+        const otp = crypto.randomInt(100000, 1000000).toString();
 
         // Set expiry time (10 minutes from now)
         const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -303,11 +325,12 @@ const forgotPassword = async (req, res) => {
         user.otpAttempts = 0;
         await user.save();
 
-        // Send Email with OTP
+        // Send Email with OTP. user.name is attacker-controlled text, so escape
+        // it before embedding in HTML.
         const emailHtml = `
             <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
                 <h2 style="color: #4f46e5; text-align: center; margin-bottom: 20px;">Password Reset Request</h2>
-                <p>Hello <strong>${user.name}</strong>,</p>
+                <p>Hello <strong>${escapeHtml(user.name)}</strong>,</p>
                 <p>You requested a one-time password (OTP) to reset your password. Use the code below to proceed:</p>
                 <div style="text-align: center; margin: 30px 0;">
                     <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1e1b4b; background: #e0e7ff; padding: 12px 24px; border-radius: 8px;">
@@ -330,21 +353,24 @@ const forgotPassword = async (req, res) => {
             });
         } catch (emailErr) {
             console.error("OTP Email Delivery Error:", emailErr.message || emailErr);
-            if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-                return res.status(500).json({
-                    success: false,
-                    message: "Failed to deliver OTP email. Please try again later."
-                });
+            // Fail closed in production: if mail is misconfigured, log it server
+            // side but keep the public response generic.
+            if (process.env.NODE_ENV === "production") {
+                return res.status(200).json(genericResponse);
             }
         }
 
-        res.status(200).json({
-            success: true,
-            message: "OTP sent successfully to your email",
-            email: user.email,
-            // Convenience in dev mode when SMTP is not configured
-            devOtp: (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) ? otp : undefined
-        });
+        const response = {
+            success: genericResponse.success,
+            message: genericResponse.message
+        };
+
+        // Convenience only for local development with no SMTP configured.
+        if (process.env.NODE_ENV !== "production" && (!process.env.EMAIL_USER || !process.env.EMAIL_PASS)) {
+            response.devOtp = otp;
+        }
+
+        res.status(200).json(response);
 
     } catch (error) {
         console.error("Forgot Password Error:", error);
@@ -383,7 +409,8 @@ const verifyOtp = async (req, res) => {
         }
 
         const normalizedEmail = email.toLowerCase().trim();
-        const user = await User.findOne({ email: normalizedEmail });
+        // otp and otpExpiresAt are select:false so they never leak by default.
+        const user = await User.findOne({ email: normalizedEmail }).select("+otp +otpExpiresAt");
 
         if (!user) {
             return res.status(404).json({
@@ -392,8 +419,17 @@ const verifyOtp = async (req, res) => {
             });
         }
 
+        // Check expiry before comparing the code so expired codes are useless
+        // even if they happen to match.
+        if (!user.otp || !user.otpExpiresAt || new Date(user.otpExpiresAt) < new Date()) {
+            return res.status(400).json({
+                success: false,
+                message: "OTP has expired. Please request a new one."
+            });
+        }
+
         // Check if OTP matches
-        if (!user.otp || user.otp !== cleanOtp) {
+        if (user.otp !== cleanOtp) {
             user.otpAttempts = (user.otpAttempts || 0) + 1;
             if (user.otpAttempts >= 5) {
                 user.otp = null;
@@ -409,14 +445,6 @@ const verifyOtp = async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: "Invalid OTP code"
-            });
-        }
-
-        const now = new Date();
-        if (new Date(user.otpExpiresAt) < now) {
-            return res.status(400).json({
-                success: false,
-                message: "OTP has expired. Please request a new one."
             });
         }
 
@@ -453,17 +481,11 @@ const resetPassword = async (req, res) => {
             });
         }
 
-        if (newPassword.length < 6) {
+        const passwordError = validatePassword(newPassword);
+        if (passwordError) {
             return res.status(400).json({
                 success: false,
-                message: "Password must be at least 6 characters long"
-            });
-        }
-
-        if (newPassword.length > 128) {
-            return res.status(400).json({
-                success: false,
-                message: "Password cannot exceed 128 characters"
+                message: passwordError
             });
         }
 
@@ -476,7 +498,7 @@ const resetPassword = async (req, res) => {
         }
 
         const normalizedEmail = email.toLowerCase().trim();
-        const user = await User.findOne({ email: normalizedEmail });
+        const user = await User.findOne({ email: normalizedEmail }).select("+otp +otpExpiresAt");
 
         if (!user) {
             return res.status(404).json({
@@ -485,8 +507,26 @@ const resetPassword = async (req, res) => {
             });
         }
 
+        // Demo accounts are read-only. forgotPassword never issues them an
+        // OTP, but refuse outright in case one is still stored from a previous
+        // deployment.
+        if (user.isDemo && process.env.DEMO_READ_ONLY !== "false") {
+            return res.status(403).json({
+                success: false,
+                message: "Demo accounts cannot be modified."
+            });
+        }
+
+        // Validate expiry before comparing the code.
+        if (!user.otp || !user.otpExpiresAt || new Date(user.otpExpiresAt) < new Date()) {
+            return res.status(400).json({
+                success: false,
+                message: "OTP has expired. Please request a new one."
+            });
+        }
+
         // Validate OTP
-        if (!user.otp || user.otp !== cleanOtp) {
+        if (user.otp !== cleanOtp) {
             user.otpAttempts = (user.otpAttempts || 0) + 1;
             if (user.otpAttempts >= 5) {
                 user.otp = null;
@@ -505,23 +545,15 @@ const resetPassword = async (req, res) => {
             });
         }
 
-        // Validate Expiry
-        const now = new Date();
-        if (new Date(user.otpExpiresAt) < now) {
-            return res.status(400).json({
-                success: false,
-                message: "OTP has expired. Please request a new one."
-            });
-        }
+        // Hash new password. Increment tokenVersion so every existing session
+        // for this user is invalidated immediately after a reset.
+        const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
 
-        // Hash new password
-        const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-        // Update password and clear OTP & attempts
         user.password = hashedPassword;
         user.otp = null;
         user.otpExpiresAt = null;
         user.otpAttempts = 0;
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
 
         res.status(200).json({
@@ -550,7 +582,7 @@ const getProfile = async (req, res) => {
             });
         }
 
-        const user = await User.findById(userId).select("-password").lean();
+        const user = await User.findById(userId).lean();
 
         if (!user) {
             return res.status(404).json({
@@ -567,6 +599,7 @@ const getProfile = async (req, res) => {
                 email: user.email,
                 role: user.role || "user",
                 isActive: user.isActive !== false,
+                isDemo: Boolean(user.isDemo),
                 created_at: user.createdAt,
                 lastLogin: user.lastLogin,
                 lastLoginIp: user.lastLoginIp,
@@ -601,6 +634,15 @@ const updateProfile = async (req, res) => {
             return res.status(400).json({
                 success: false,
                 message: "Name must be between 1 and 100 characters"
+            });
+        }
+
+        // Reject HTML delimiters at the boundary. Client output escaping is
+        // still applied everywhere this name is rendered.
+        if (/[<>]/.test(trimmedName)) {
+            return res.status(400).json({
+                success: false,
+                message: "Name contains invalid characters"
             });
         }
 
@@ -655,18 +697,26 @@ const changePassword = async (req, res) => {
             });
         }
 
-        if (newPassword.length < 6 || newPassword.length > 128) {
+        const passwordError = validatePassword(newPassword);
+        if (passwordError) {
             return res.status(400).json({
                 success: false,
-                message: "New password must be between 6 and 128 characters long"
+                message: passwordError
             });
         }
 
-        const user = await User.findById(userId);
+        const user = await User.findById(userId).select("+password");
         if (!user) {
             return res.status(404).json({
                 success: false,
                 message: "User not found"
+            });
+        }
+
+        if (!user.password) {
+            return res.status(400).json({
+                success: false,
+                message: "Unable to verify the current password. Please reset your password."
             });
         }
 
@@ -686,12 +736,26 @@ const changePassword = async (req, res) => {
             });
         }
 
-        user.password = await bcrypt.hash(newPassword, 10);
+        // Increment tokenVersion to invalidate every previously issued token,
+        // then hand the current client a fresh token so it stays signed in.
+        user.password = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
+
+        const token = signToken(user);
 
         res.status(200).json({
             success: true,
-            message: "Password changed successfully! Please keep your credentials secure."
+            message: "Password changed successfully! Other sessions have been signed out.",
+            token,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email,
+                role: user.role || "user",
+                isActive: user.isActive !== false,
+                isDemo: Boolean(user.isDemo)
+            }
         });
 
     } catch (error) {
@@ -716,7 +780,9 @@ const getSessions = async (req, res) => {
             });
         }
 
-        const clientIp = req.ip || req.headers["x-forwarded-for"] || "127.0.0.1";
+        // trust proxy is configured in server.js, so req.ip is the client IP
+        // (not a spoofable raw X-Forwarded-For header).
+        const clientIp = req.ip || "unknown";
         const clientDevice = req.headers["user-agent"] ? req.headers["user-agent"].substring(0, 80) : "Browser";
 
         res.status(200).json({

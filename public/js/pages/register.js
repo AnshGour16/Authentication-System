@@ -6,7 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const submitBtn = document.getElementById('register-submit-btn');
     const nameInput = document.getElementById('name');
     const emailInput = document.getElementById('email');
-    const roleSelect = document.getElementById('role');
     const passwordInput = document.getElementById('password');
     const confirmPasswordInput = document.getElementById('confirm-password');
 
@@ -55,7 +54,6 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         const name = nameInput.value.trim();
         const email = emailInput.value.trim();
-        const role = roleSelect ? roleSelect.value : 'user';
         const password = passwordInput.value;
         const confirmPassword = confirmPasswordInput.value;
 
@@ -64,23 +62,30 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        if (/[<>]/.test(name)) {
+            window.ui.showToast('Name must not contain < or > characters', 'error');
+            return;
+        }
+
         if (password !== confirmPassword) {
             window.ui.showToast('Password confirmation does not match', 'error');
             return;
         }
 
-        if (password.length < 6) {
-            window.ui.showToast('Password must contain at least 6 characters', 'error');
+        const policy = window.ui.evaluatePassword(password);
+        if (!Object.values(policy.rules).every(Boolean)) {
+            window.ui.showToast('Password must be 8+ characters with upper, lower, number, and symbol', 'error');
             return;
         }
 
         window.ui.setLoading(submitBtn, true, 'Creating Account...');
 
+        // Public registration always creates a standard user. The server
+        // enforces this; no role field is sent from the browser.
         const result = await window.apiClient.post('/api/auth/register', {
             name,
             email,
-            password,
-            role
+            password
         });
 
         window.ui.setLoading(submitBtn, false, 'Register Account');
@@ -90,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        window.ui.showToast(`Account registered with role: ${role.toUpperCase()}. Redirecting to Sign In...`, 'success');
+        window.ui.showToast('Account created successfully. Redirecting to Sign In...', 'success');
 
         setTimeout(() => {
             window.location.href = 'login.html';

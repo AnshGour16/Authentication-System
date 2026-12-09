@@ -9,6 +9,7 @@ const {
 } = require("../controllers/adminController");
 const authMiddleware = require("../middleware/authMiddleware");
 const { authorizeRoles } = require("../middleware/roleMiddleware");
+const demoReadOnly = require("../middleware/demoMiddleware");
 
 const router = express.Router();
 
@@ -21,12 +22,11 @@ router.get("/stats", getStats);
 
 // 2. User Management
 router.get("/users", getAllUsers);
-router.patch("/users/:id/role", updateUserRole);
-router.patch("/users/:id/status", toggleUserStatus);
-router.delete("/users/:id", deleteUser);
+router.patch("/users/:id/role", demoReadOnly, updateUserRole);
+router.patch("/users/:id/status", demoReadOnly, toggleUserStatus);
+router.delete("/users/:id", demoReadOnly, deleteUser);
 
 // 3. Security Audit Logs
 router.get("/audit-logs", getAuditLogs);
 
 module.exports = router;
-
