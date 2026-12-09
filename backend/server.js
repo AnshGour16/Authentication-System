@@ -59,6 +59,14 @@ app.use(
     })
 );
 
+// Helmet does not set Permissions-Policy. Set it here (not only in
+// vercel.json) so it is present on every response, including function
+// responses where Vercel's static header rules do not apply.
+app.use((req, res, next) => {
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+    next();
+});
+
 // CORS: same-origin by default. Add extra origins via CORS_ORIGINS (comma-separated).
 const allowedOrigins = (process.env.CORS_ORIGINS || "")
     .split(",")

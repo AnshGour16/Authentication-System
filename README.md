@@ -159,7 +159,7 @@ Authentication-Project/
 ## Setup
 
 ### 1. Prerequisites
-- Node.js 18+
+- Node.js 20.19+ (22 LTS recommended)
 - MongoDB Atlas account or a local MongoDB server
 
 ### 2. Install
