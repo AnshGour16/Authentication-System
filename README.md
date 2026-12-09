@@ -2,6 +2,8 @@
 
 A full-stack authentication and identity management project built with **Node.js, Express, MongoDB Atlas (Mongoose), JWT, bcrypt, and Nodemailer**. It includes a multi-page vanilla JavaScript frontend, role-based access control, an administrator console, OTP-based password recovery, and an interactive API console.
 
+[![CI](https://github.com/AnshGour16/Authentication-System/actions/workflows/ci.yml/badge.svg)](https://github.com/AnshGour16/Authentication-System/actions/workflows/ci.yml)
+
 The live deployment is a **portfolio demo**. Demo accounts are intentionally public and read-only; do not treat the demo database as a place for real personal data.
 
 ---
@@ -75,6 +77,7 @@ Demo accounts cannot change passwords, edit profiles, or perform admin mutations
 
 ```text
 Authentication-Project/
+├── .github/workflows/ci.yml      # Unit + integration tests against MongoDB 7
 ├── api/
 │   └── index.js                  # Vercel serverless entry point
 ├── backend/
@@ -91,6 +94,8 @@ Authentication-Project/
 │   ├── routes/
 │   │   ├── authRoutes.js
 │   │   └── adminRoutes.js
+│   ├── scripts/
+│   │   └── purge-non-demo.js     # Guarded cleanup of non-demo accounts
 │   ├── tests/
 │   │   ├── unit/
 │   │   └── integration/          # Gated; requires a disposable database
@@ -178,7 +183,28 @@ The seed script creates or updates:
 
 Every seeded account is flagged `isDemo`, so the public demo admin sees only demo data. The script never deletes other users and never creates a real administrator. Run it against a development or demo database, not a production dataset containing real personal data.
 
-### 5. Run
+### 5. Clean a demo database
+
+A deployment that was used before demo isolation can still contain non-demo accounts. Remove them before sharing the link:
+
+```bash
+cd backend
+npm run purge:non-demo
+```
+
+That is a dry run: it prints totals and masked sample emails and changes nothing. When the output is correct, apply it:
+
+```bash
+# macOS / Linux
+PURGE_CONFIRM=DELETE_NON_DEMO_USERS npm run purge:non-demo -- --apply
+
+# PowerShell
+$env:PURGE_CONFIRM='DELETE_NON_DEMO_USERS'; npm run purge:non-demo -- --apply
+```
+
+The script refuses to touch accounts flagged `isDemo: true`, requires both `--apply` and the confirmation value, and never runs without `MONGO_URI`. **Back up the database first.** Afterwards, run `npm run seed` to restore the synthetic directory.
+
+### 6. Run
 
 ```bash
 npm run dev
@@ -212,6 +238,8 @@ RUN_INTEGRATION_TESTS=true MONGO_URI_TEST=mongodb://127.0.0.1:27017/secureauth_t
 ```
 
 The integration suite never reads `MONGO_URI`, so it cannot accidentally touch the production Atlas cluster.
+
+CI runs both suites on every pull request and on `main` via `.github/workflows/ci.yml`, with a disposable MongoDB 7 service container. That means the HTTP-level flows (registration, login, OTP reset, token revocation, demo isolation) are exercised against a real database, not just mocks.
 
 Coverage focuses on:
 
