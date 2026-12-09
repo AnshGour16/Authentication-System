@@ -22,3 +22,7 @@ Thumbs.db
 interview_prep_guide.html
 *.pdf
 PROJECT_ARCHITECTURE_AND_INTERVIEW_GUIDE.*
+
+.vercel
+.env.local
+.env
