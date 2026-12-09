@@ -176,8 +176,20 @@ app.use("/api", (req, res) => {
     });
 });
 
-// Serve static frontend files (single source of truth: /public)
-app.use(express.static(publicDir));
+// Serve static frontend files (single source of truth: /public).
+// Vendor assets are versioned libraries and can be cached; HTML must always
+// revalidate so a deployment is visible immediately.
+app.use(express.static(publicDir, {
+    setHeaders(res, filePath) {
+        if (filePath.includes(`${path.sep}vendor${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=604800");
+        } else if (/\.(css|js|svg|png|jpg|jpeg|gif|webp|woff2?|ttf|ico)$/i.test(filePath)) {
+            res.setHeader("Cache-Control", "public, max-age=3600");
+        } else {
+            res.setHeader("Cache-Control", "no-cache");
+        }
+    }
+}));
 
 // Clean Multi-Page Friendly Routes
 app.get("/login", (req, res) => res.sendFile(path.join(publicDir, "login.html")));
