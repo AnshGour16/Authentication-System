@@ -19,6 +19,9 @@ window.addEventListener('DOMContentLoaded', () => {
         displayRequestDuration: true,
         filter: true,
         tryItOutEnabled: false,
+        // The hosted validator badge is an external image and is blocked by
+        // the strict img-src CSP. Disable it to keep the console clean.
+        validatorUrl: null,
         presets: [
             window.SwaggerUIBundle.presets.apis,
             window.SwaggerUIStandalonePreset

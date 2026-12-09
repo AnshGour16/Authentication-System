@@ -52,6 +52,14 @@ const apiClient = {
         try {
             let { response, data } = await send();
 
+            // A freshly started serverless instance can briefly answer 503
+            // while MongoDB connects. The request was not processed, so a
+            // single short retry makes cold starts invisible to the user.
+            if (response.status === 503) {
+                await new Promise((resolve) => setTimeout(resolve, 1200));
+                ({ response, data } = await send());
+            }
+
             // Access tokens are short-lived. A 401 caused by an expired token
             // is recoverable via the httpOnly refresh cookie, so refresh once
             // and retry. Requests carrying their own token (the API console)
