@@ -1,30 +1,42 @@
 /**
  * API Client Module
- * Handles REST communication with centralized Bearer token injection and error handling.
+ * Handles REST communication with centralized Bearer token injection,
+ * single-flight refresh-and-retry on 401, and uniform error shaping.
  */
 const apiClient = {
+    // Endpoints that must never trigger an automatic refresh loop.
+    isAuthEndpoint(url) {
+        return url.startsWith('/api/auth/login') ||
+            url.startsWith('/api/auth/refresh') ||
+            url.startsWith('/api/auth/logout');
+    },
+
     async request(endpoint, options = {}) {
+        const { skipAuthRefresh = false, ...requestOptions } = options;
         const url = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-        const headers = {
-            'Content-Type': 'application/json',
-            ...(options.headers || {})
-        };
+        const callerProvidedToken = Boolean(requestOptions.headers && requestOptions.headers['Authorization']);
 
-        const token = localStorage.getItem('auth_token');
-        if (token && !headers['Authorization']) {
-            headers['Authorization'] = `Bearer ${token}`;
-        }
+        const send = async (tokenOverride) => {
+            const headers = {
+                'Content-Type': 'application/json',
+                ...(requestOptions.headers || {})
+            };
 
-        const config = {
-            ...options,
-            headers
-        };
+            const token = tokenOverride || (window.authService ? window.authService.getToken() : null);
+            if (token && !headers['Authorization']) {
+                headers['Authorization'] = `Bearer ${token}`;
+            }
 
-        if (config.body && typeof config.body === 'object') {
-            config.body = JSON.stringify(config.body);
-        }
+            const config = {
+                ...requestOptions,
+                headers,
+                credentials: 'same-origin'
+            };
 
-        try {
+            if (config.body && typeof config.body === 'object') {
+                config.body = JSON.stringify(config.body);
+            }
+
             const response = await fetch(url, config);
             let data = null;
             const contentType = response.headers.get('content-type');
@@ -34,13 +46,34 @@ const apiClient = {
                 data = { message: await response.text() };
             }
 
+            return { response, data };
+        };
+
+        try {
+            let { response, data } = await send();
+
+            // Access tokens are short-lived. A 401 caused by an expired token
+            // is recoverable via the httpOnly refresh cookie, so refresh once
+            // and retry. Requests carrying their own token (the API console)
+            // are left untouched so the result reflects the token supplied.
+            const canRefresh = !skipAuthRefresh &&
+                !callerProvidedToken &&
+                !this.isAuthEndpoint(url);
+
+            if (response.status === 401 && canRefresh && window.authService) {
+                const freshToken = await window.authService.refreshAccessToken();
+                if (freshToken) {
+                    ({ response, data } = await send(freshToken));
+                }
+            }
+
             return {
                 ok: response.ok,
                 status: response.status,
                 data
             };
         } catch (error) {
-            console.error(`API Error [${options.method || 'GET'} ${url}]:`, error);
+            console.error(`API Error [${requestOptions.method || 'GET'} ${url}]:`, error);
             return {
                 ok: false,
                 status: 0,

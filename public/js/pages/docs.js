@@ -4,9 +4,14 @@
  * All handlers are registered with addEventListener so the page works under
  * a strict Content-Security-Policy (no inline JavaScript).
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const tokenInput = document.getElementById('docs-bearer-token');
     const autoTokenBtn = document.getElementById('btn-auto-populate-token');
+
+    // The access token is memory-only; restore it so the console can offer it.
+    if (window.authService) {
+        await window.authService.bootstrap();
+    }
 
     if (tokenInput && window.authService) {
         const activeToken = window.authService.getToken();

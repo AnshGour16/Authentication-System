@@ -2,6 +2,8 @@ const express = require("express");
 const {
     register,
     login,
+    refreshSession,
+    logout,
     forgotPassword,
     verifyOtp,
     resetPassword,
@@ -19,6 +21,12 @@ const router = express.Router();
 // Public Routes with Rate Limiting Protection
 router.post("/register", authLimiter, register);
 router.post("/login", authLimiter, login);
+
+// Refresh rotation reads an httpOnly cookie, not a Bearer token, so it must
+// stay outside the authMiddleware chain.
+router.post("/refresh", authLimiter, refreshSession);
+router.post("/logout", logout);
+
 router.post("/forgot-password", otpLimiter, forgotPassword);
 router.post("/verify-otp", otpLimiter, verifyOtp);
 router.post("/reset-password", otpLimiter, resetPassword);

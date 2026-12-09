@@ -3,6 +3,7 @@ require("dotenv").config({ path: path.join(__dirname, ".env") });
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
 const mongoose = require("mongoose");
 const helmet = require("helmet");
 const connectDB = require("./config/db");
@@ -72,12 +73,16 @@ app.use(
         },
         methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
+        // Required for the httpOnly refresh cookie on allowlisted cross-origin
+        // deployments. Same-origin requests do not need CORS at all.
+        credentials: true,
         optionsSuccessStatus: 204
     })
 );
 
 app.use(express.json({ limit: "20kb" }));
 app.use(express.urlencoded({ extended: true, limit: "20kb" }));
+app.use(cookieParser());
 
 // General API Rate Limiting
 app.use("/api", apiLimiter);

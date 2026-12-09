@@ -1,12 +1,11 @@
 /**
  * User Dashboard Controller
  */
-document.addEventListener('DOMContentLoaded', () => {
-    const auth = window.authService.requireAuth();
+document.addEventListener('DOMContentLoaded', async () => {
+    const auth = await window.authService.requireAuth();
     if (!auth) return;
 
     let currentUser = auth.user;
-    const token = auth.token;
 
     function renderUserContext() {
         const sideName = document.getElementById('user-side-name');
@@ -47,7 +46,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (editEmail) editEmail.value = currentUser.email || '';
         if (editRole) editRole.value = roleText;
 
-        // JWT Previews
+        // JWT Previews. Read the token at render time because a background
+        // refresh can replace it after the page has loaded.
+        const token = window.authService.getToken() || '';
         const jwtPreview = document.getElementById('jwt-token-preview');
         const decodedPreview = document.getElementById('jwt-claims-preview');
 
@@ -66,6 +67,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     renderUserContext();
+
+    // Shown after the API client silently rotates an expired access token.
+    window.addEventListener('auth:token-refreshed', renderUserContext);
 
     // Tab Navigation
     const navButtons = document.querySelectorAll('.dash-nav-btn[data-target]');
@@ -99,7 +103,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const copyBtn = document.getElementById('btn-copy-jwt');
     if (copyBtn) {
         copyBtn.addEventListener('click', () => {
-            navigator.clipboard.writeText(token);
+            const activeToken = window.authService.getToken();
+            if (!activeToken) {
+                window.ui.showToast('No active access token', 'error');
+                return;
+            }
+            navigator.clipboard.writeText(activeToken);
             window.ui.showToast('JWT token copied to clipboard', 'info');
         });
     }
@@ -141,7 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (result.ok) {
                 currentUser.name = name;
-                window.authService.setSession(token, currentUser);
+                window.authService.updateUser(currentUser);
                 renderUserContext();
                 window.ui.showToast('Profile updated successfully', 'success');
             } else {

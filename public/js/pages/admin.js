@@ -1,8 +1,8 @@
 /**
  * Administrator Portal Controller
  */
-document.addEventListener('DOMContentLoaded', () => {
-    const auth = window.authService.requireAuth(['admin']);
+document.addEventListener('DOMContentLoaded', async () => {
+    const auth = await window.authService.requireAuth(['admin']);
     if (!auth) return;
 
     const currentAdmin = auth.user;

@@ -24,7 +24,7 @@ const signToken = (user) => {
             isDemo: Boolean(user.isDemo)
         },
         getJwtSecret(),
-        { expiresIn: process.env.JWT_EXPIRES_IN || "24h" }
+        { expiresIn: process.env.JWT_EXPIRES_IN || "15m" }
     );
 };
 

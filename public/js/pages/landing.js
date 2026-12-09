@@ -1,9 +1,12 @@
 /**
  * Landing Page Controller
  */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const authActions = document.getElementById('nav-auth-actions');
     if (!authActions) return;
+
+    // Recover the in-memory token from the refresh cookie after navigation.
+    await window.authService.bootstrap();
 
     if (window.authService && window.authService.isAuthenticated()) {
         const user = window.authService.getUser();

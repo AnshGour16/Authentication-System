@@ -346,4 +346,114 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(postLockRes.body.message).toContain("OTP has expired");
         });
     });
+
+    describe("6. Refresh sessions and logout", () => {
+        const refreshUser = {
+            name: "Refresh Runner",
+            email: `refresh_${timestamp}@example.com`,
+            password: "RefreshPass123!"
+        };
+        const agent = request.agent(app);
+        let firstCookie = "";
+        let latestCookie = "";
+
+        const refreshCookieFrom = (headers = {}) => {
+            const setCookie = headers["set-cookie"] || [];
+            const header = setCookie.find((value) => value.startsWith("refreshToken="));
+            if (!header) return "";
+            const pair = header.split(";")[0];
+            latestCookie = pair;
+            return pair;
+        };
+
+        beforeAll(async () => {
+            await User.deleteMany({ email: refreshUser.email });
+            const res = await request(app)
+                .post("/api/auth/register")
+                .send(refreshUser);
+            expect(res.statusCode).toBe(201);
+        });
+
+        afterAll(async () => {
+            await User.deleteMany({ email: refreshUser.email });
+        });
+
+        it("login sets an httpOnly refresh cookie and keeps the token out of the body", async () => {
+            const res = await agent
+                .post("/api/auth/login")
+                .send({ email: refreshUser.email, password: refreshUser.password });
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.token).toBeDefined();
+            expect(res.body.refreshToken).toBeUndefined();
+
+            const setCookie = res.headers["set-cookie"] || [];
+            const cookie = setCookie.find((value) => value.startsWith("refreshToken="));
+            expect(cookie).toBeDefined();
+            expect(cookie).toContain("HttpOnly");
+            expect(cookie).toContain("Path=/api/auth");
+            expect(cookie).toContain("SameSite=Strict");
+
+            const firstCookieResponse = refreshCookieFrom(res.headers);
+            firstCookie = firstCookieResponse;
+            expect(firstCookieResponse).not.toBe("");
+        });
+
+        it("rotates the cookie, returns a working access token, and replaces the value", async () => {
+            const before = latestCookie;
+            const res = await agent.post("/api/auth/refresh");
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.token).toBeDefined();
+            expect(res.body.user.email).toBe(refreshUser.email.toLowerCase());
+
+            const rotated = refreshCookieFrom(res.headers);
+            expect(rotated).not.toBe("");
+            expect(rotated).not.toBe(before);
+
+            const profile = await request(app)
+                .get("/api/auth/profile")
+                .set("Authorization", `Bearer ${res.body.token}`);
+            expect(profile.statusCode).toBe(200);
+            expect(profile.body.user.email).toBe(refreshUser.email.toLowerCase());
+        });
+
+        it("rejects a replayed refresh token", async () => {
+            const res = await request(app)
+                .post("/api/auth/refresh")
+                .set("Cookie", firstCookie);
+
+            expect(res.statusCode).toBe(401);
+        });
+
+        it("keeps the newly rotated session usable during the grace window", async () => {
+            const res = await agent.post("/api/auth/refresh");
+
+            expect(res.statusCode).toBe(200);
+            expect(res.body.token).toBeDefined();
+            latestCookie = refreshCookieFrom(res.headers);
+        });
+
+        it("rejects refresh without a cookie", async () => {
+            const res = await request(app).post("/api/auth/refresh");
+
+            expect(res.statusCode).toBe(401);
+        });
+
+        it("logout revokes the session and clears the cookie", async () => {
+            const res = await agent.post("/api/auth/logout");
+
+            expect(res.statusCode).toBe(200);
+            const setCookie = res.headers["set-cookie"] || [];
+            expect(setCookie.some((value) => value.includes("refreshToken=;"))).toBe(true);
+        });
+
+        it("rejects refresh after logout", async () => {
+            const res = await request(app)
+                .post("/api/auth/refresh")
+                .set("Cookie", latestCookie);
+
+            expect(res.statusCode).toBe(401);
+        });
+    });
 });

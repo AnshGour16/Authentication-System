@@ -1,13 +1,36 @@
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const RefreshToken = require("../models/RefreshToken");
 const bcrypt = require("bcrypt");
 const sendEmail = require("../utils/sendEmail");
 const { signToken } = require("../utils/token");
 const { validatePassword } = require("../utils/passwordPolicy");
 const escapeHtml = require("../utils/escapeHtml");
+const {
+    COOKIE_NAME,
+    generateRefreshToken,
+    hashRefreshToken,
+    getRefreshTokenTtlMs,
+    getRefreshCookieOptions,
+    getClearRefreshCookieOptions,
+    issueRefreshToken,
+    revokeRefreshToken,
+    revokeAllRefreshTokensForUser
+} = require("../utils/refreshToken");
 
 const BCRYPT_ROUNDS = 12;
+const ROTATION_GRACE_MS = 10 * 1000;
+
+const serializeUser = (user) => ({
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role || "user",
+    isActive: user.isActive !== false,
+    isDemo: Boolean(user.isDemo),
+    lastLogin: user.lastLogin
+});
 
 // 1. REGISTER USER
 const register = async (req, res) => {
@@ -245,22 +268,17 @@ const login = async (req, res) => {
 
         await user.save();
 
-        // Generate JWT Token with user role and tokenVersion
+        // Generate a short-lived access token plus a rotating refresh session.
         const token = signToken(user);
+        const refreshToken = await issueRefreshToken(user, req);
+
+        res.cookie(COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
         res.status(200).json({
             success: true,
             message: "Login successful",
             token,
-            user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role || "user",
-                isActive: user.isActive !== false,
-                isDemo: Boolean(user.isDemo),
-                lastLogin: user.lastLogin
-            }
+            user: serializeUser(user)
         });
 
     } catch (error) {
@@ -272,7 +290,145 @@ const login = async (req, res) => {
     }
 };
 
-// 3. FORGOT PASSWORD - GENERATE & SEND OTP
+// 3. ROTATE THE REFRESH SESSION
+const refreshSession = async (req, res) => {
+    const presentedToken = req.cookies ? req.cookies[COOKIE_NAME] : null;
+    const clearCookie = () => res.clearCookie(COOKIE_NAME, getClearRefreshCookieOptions());
+
+    if (!presentedToken) {
+        return res.status(401).json({
+            success: false,
+            message: "Refresh session missing. Please sign in again."
+        });
+    }
+
+    try {
+        const record = await RefreshToken.findOne({
+            tokenHash: hashRefreshToken(presentedToken)
+        });
+
+        if (!record) {
+            clearCookie();
+            return res.status(401).json({
+                success: false,
+                message: "Refresh session is invalid. Please sign in again."
+            });
+        }
+
+        // Replaying an already-rotated token is a theft signal. Allow a short
+        // grace window so two tabs refreshing at once do not nuke the session,
+        // then revoke every token for that user. During the grace window the
+        // winning request's Set-Cookie is authoritative for the shared jar, so
+        // this response must not clear it.
+        if (record.revokedAt) {
+            const age = Date.now() - new Date(record.revokedAt).getTime();
+            if (!record.replacedByTokenHash || age > ROTATION_GRACE_MS) {
+                await revokeAllRefreshTokensForUser(record.user);
+                clearCookie();
+            }
+            return res.status(401).json({
+                success: false,
+                message: "Refresh session has already been used. Please sign in again."
+            });
+        }
+
+        if (new Date(record.expiresAt) <= new Date()) {
+            record.revokedAt = new Date();
+            await record.save();
+            clearCookie();
+            return res.status(401).json({
+                success: false,
+                message: "Refresh session expired. Please sign in again."
+            });
+        }
+
+        const user = await User.findById(record.user);
+        if (!user || user.isActive === false) {
+            await revokeAllRefreshTokensForUser(record.user);
+            clearCookie();
+            return res.status(401).json({
+                success: false,
+                message: "Session is no longer valid. Please sign in again."
+            });
+        }
+
+        if ((record.tokenVersion || 0) !== (user.tokenVersion || 0)) {
+            record.revokedAt = new Date();
+            await record.save();
+            clearCookie();
+            return res.status(401).json({
+                success: false,
+                message: "Session has been revoked. Please sign in again."
+            });
+        }
+
+        const newToken = generateRefreshToken();
+        const newTokenHash = hashRefreshToken(newToken);
+
+        // Atomically claim the old record. If another request won the race,
+        // this one must not mint a second valid session.
+        const claimed = await RefreshToken.findOneAndUpdate(
+            { _id: record._id, revokedAt: null },
+            { $set: { revokedAt: new Date(), replacedByTokenHash: newTokenHash } },
+            { new: true }
+        );
+
+        if (!claimed) {
+            // Another request rotated this token between our read and write.
+            // Its response sets the new cookie in the shared browser jar; do
+            // not clear it here or the winning session is lost.
+            return res.status(401).json({
+                success: false,
+                message: "Refresh session has already been used. Please sign in again."
+            });
+        }
+
+        await RefreshToken.create({
+            user: user._id,
+            tokenHash: newTokenHash,
+            tokenVersion: user.tokenVersion || 0,
+            expiresAt: new Date(Date.now() + getRefreshTokenTtlMs()),
+            createdByIp: req.ip || null,
+            userAgent: req.headers["user-agent"]
+                ? String(req.headers["user-agent"]).substring(0, 80)
+                : null
+        });
+
+        res.cookie(COOKIE_NAME, newToken, getRefreshCookieOptions());
+        res.status(200).json({
+            success: true,
+            token: signToken(user),
+            user: serializeUser(user)
+        });
+    } catch (error) {
+        console.error("Refresh Session Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 4. LOGOUT - REVOKE THE REFRESH SESSION
+const logout = async (req, res) => {
+    try {
+        const presentedToken = req.cookies ? req.cookies[COOKIE_NAME] : null;
+        await revokeRefreshToken(presentedToken);
+        res.clearCookie(COOKIE_NAME, getClearRefreshCookieOptions());
+        res.status(200).json({
+            success: true,
+            message: "Signed out successfully"
+        });
+    } catch (error) {
+        console.error("Logout Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 5. FORGOT PASSWORD - GENERATE & SEND OTP
 const forgotPassword = async (req, res) => {
     try {
         const { email } = req.body;
@@ -556,6 +712,10 @@ const resetPassword = async (req, res) => {
         user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
 
+        // A reset signs out every device, including any stolen refresh token.
+        await revokeAllRefreshTokensForUser(user._id);
+        res.clearCookie(COOKIE_NAME, getClearRefreshCookieOptions());
+
         res.status(200).json({
             success: true,
             message: "Password reset successfully! You can now log in with your new password."
@@ -736,26 +896,24 @@ const changePassword = async (req, res) => {
             });
         }
 
-        // Increment tokenVersion to invalidate every previously issued token,
-        // then hand the current client a fresh token so it stays signed in.
+        // Increment tokenVersion to invalidate every previously issued access
+        // token, revoke all refresh sessions, then hand the current client a
+        // fresh pair so it stays signed in.
         user.password = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
         user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
 
+        await revokeAllRefreshTokensForUser(user._id);
         const token = signToken(user);
+        const refreshToken = await issueRefreshToken(user, req);
+
+        res.cookie(COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
         res.status(200).json({
             success: true,
             message: "Password changed successfully! Other sessions have been signed out.",
             token,
-            user: {
-                id: user._id,
-                name: user.name,
-                email: user.email,
-                role: user.role || "user",
-                isActive: user.isActive !== false,
-                isDemo: Boolean(user.isDemo)
-            }
+            user: serializeUser(user)
         });
 
     } catch (error) {
@@ -807,6 +965,8 @@ const getSessions = async (req, res) => {
 module.exports = {
     register,
     login,
+    refreshSession,
+    logout,
     forgotPassword,
     verifyOtp,
     resetPassword,
