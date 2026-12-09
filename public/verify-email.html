@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify Email — SecureAuth Platform</title>
+    <meta name="description" content="Confirm your email address to activate your SecureAuth account.">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="ambient-glow-wrapper" aria-hidden="true">
+        <div class="glow-orb glow-orb-1"></div>
+        <div class="glow-orb glow-orb-2"></div>
+        <div class="glow-orb glow-orb-3"></div>
+    </div>
+    <div class="grid-mesh" aria-hidden="true"></div>
+
+    <nav class="navbar" aria-label="Main Navigation">
+        <div class="navbar-container">
+            <a href="index.html" class="navbar-brand">
+                <div class="brand-icon"><i class="bi bi-shield-check"></i></div>
+                <span>SecureAuth</span>
+            </a>
+            <div class="navbar-actions">
+                <a href="/api-docs" class="btn-outline-sm"><i class="bi bi-braces"></i> API Reference</a>
+                <a href="login.html" class="btn-outline-sm"><i class="bi bi-box-arrow-in-right"></i> Sign In</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="auth-wrapper">
+        <div class="auth-card">
+            <header class="auth-header">
+                <div class="auth-header-icon">
+                    <i class="bi bi-envelope-check-fill"></i>
+                </div>
+                <h1 class="auth-title">Email Verification</h1>
+                <p class="auth-subtitle" id="verify-subtitle">Confirming your verification link...</p>
+            </header>
+
+            <div id="verify-status" class="alert-banner d-none" role="status">
+                <i class="bi bi-info-circle-fill"></i>
+                <span id="verify-status-text"></span>
+            </div>
+
+            <div id="verify-result" class="d-none">
+                <a href="login.html" class="btn-primary" style="text-decoration: none; text-align: center;">
+                    <span>Continue to Sign In</span>
+                    <i class="bi bi-arrow-right"></i>
+                </a>
+            </div>
+
+            <div id="resend-panel" class="d-none">
+                <p class="text-muted small" style="margin-bottom: 16px;">
+                    Need a new link? Enter the address you registered with and we will send another one.
+                </p>
+                <form id="resend-form" novalidate>
+                    <div class="form-group">
+                        <label class="form-label" for="verify-email">Email Address</label>
+                        <div class="input-container">
+                            <i class="bi bi-envelope input-icon"></i>
+                            <input type="email" id="verify-email" class="form-input" placeholder="name@example.com" required autocomplete="email">
+                        </div>
+                    </div>
+                    <button type="submit" id="resend-submit-btn" class="btn-primary" style="margin-top: 8px;">
+                        <span>Resend Verification Link</span>
+                        <i class="bi bi-send"></i>
+                    </button>
+                </form>
+            </div>
+
+            <footer style="text-align: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border-subtle);">
+                <a href="login.html" class="form-link" style="font-weight: 600;">Back to Sign In</a>
+            </footer>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/pages/verify-email.js"></script>
+</body>
+</html>

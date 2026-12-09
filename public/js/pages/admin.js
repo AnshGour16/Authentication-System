@@ -10,11 +10,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const esc = (value) => window.ui.escapeHtml(value);
     const usersTableBody = document.getElementById('users-table-body');
     const auditTableBody = document.getElementById('audit-table-body');
+    const invitationsTableBody = document.getElementById('invitations-table-body');
+    const invitationForm = document.getElementById('invitation-form');
+    const invitationFormWrapper = document.getElementById('invitation-form-wrapper');
     const searchInput = document.getElementById('search-users-input');
 
     if (demoAdmin) {
         const notice = document.getElementById('demo-mode-notice');
         if (notice) notice.classList.remove('d-none');
+        if (invitationFormWrapper) invitationFormWrapper.classList.add('d-none');
     }
 
     async function loadStats() {
@@ -26,6 +30,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             setCount('stat-admin-users', s.adminCount);
             setCount('stat-new-users', s.newUsers24h);
             setCount('stat-locked-users', s.lockedUsers);
+            setCount('stat-pending-invitations', s.pendingInvitations);
         }
     }
 
@@ -58,6 +63,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             const statusLabel = u.isLocked ? 'LOCKED' : (u.isActive ? 'ACTIVE' : 'SUSPENDED');
             const initial = (u.name || 'U').charAt(0).toUpperCase();
             const demoBadge = u.isDemo ? '<span class="badge-self ms-1">Demo</span>' : '';
+            const unverifiedBadge = u.emailVerified === false
+                ? '<span class="status-chip status-chip-danger ms-1">UNVERIFIED</span>'
+                : '';
 
             return `
                 <tr>
@@ -65,7 +73,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="d-flex align-items-center gap-3">
                             <div class="table-avatar">${esc(initial)}</div>
                             <div>
-                                <div class="fw-semibold text-primary-content">${esc(u.name || 'Unnamed user')} ${isSelf ? '<span class="badge-self">You</span>' : ''}${demoBadge}</div>
+                                <div class="fw-semibold text-primary-content">${esc(u.name || 'Unnamed user')} ${isSelf ? '<span class="badge-self">You</span>' : ''}${demoBadge}${unverifiedBadge}</div>
                                 <div class="text-muted small">${esc(u.email)}</div>
                             </div>
                         </div>
@@ -108,25 +116,73 @@ document.addEventListener('DOMContentLoaded', async () => {
         const result = await window.apiClient.get('/api/admin/audit-logs');
 
         if (!result.ok || !result.data.events || !result.data.events.length) {
-            auditTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">No audit events logged yet.</td></tr>`;
+            auditTableBody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">No audit events logged yet.</td></tr>`;
             return;
         }
 
-        auditTableBody.innerHTML = result.data.events.map(ev => `
-            <tr>
-                <td class="text-muted small font-monospace">${esc(new Date(ev.timestamp).toLocaleString())}</td>
-                <td class="fw-semibold">${esc(ev.userName || 'Unknown')}</td>
-                <td class="text-muted small">${esc(ev.userEmail || '')}</td>
-                <td><span class="role-chip ${ev.role === 'admin' ? 'role-chip-admin' : 'role-chip-user'}">${esc((ev.role || 'user').toUpperCase())}</span></td>
-                <td class="font-monospace small">${esc(ev.ip || 'unknown')}</td>
-                <td class="text-muted small">${esc(ev.device || 'Unknown')}</td>
-                <td>
-                    <span class="status-chip ${ev.status === 'failed' ? 'status-chip-danger' : 'status-chip-success'}">
-                        ${esc((ev.status || 'unknown').toUpperCase())}
-                    </span>
-                </td>
-            </tr>
-        `).join('');
+        auditTableBody.innerHTML = result.data.events.map(ev => {
+            const failed = ev.status === 'failed' || ev.status === 'failure' || ev.status === 'denied';
+            const roleClass = ev.role === 'admin'
+                ? 'role-chip-admin'
+                : (ev.role === 'system' ? 'role-chip-user' : 'role-chip-user');
+
+            return `
+                <tr>
+                    <td class="text-muted small font-monospace">${esc(new Date(ev.timestamp).toLocaleString())}</td>
+                    <td class="font-monospace small" title="${esc(ev.event || '')}">${esc(ev.event || 'unknown')}</td>
+                    <td class="fw-semibold">${esc(ev.userName || 'System')}</td>
+                    <td class="text-muted small">${esc(ev.userEmail || ev.targetEmail || '')}</td>
+                    <td><span class="role-chip ${roleClass}">${esc((ev.role || 'system').toUpperCase())}</span></td>
+                    <td class="font-monospace small">${esc(ev.ip || 'unknown')}</td>
+                    <td class="text-muted small" title="${esc(ev.device || '')}">${esc((ev.device || 'Unknown').slice(0, 42))}</td>
+                    <td>
+                        <span class="status-chip ${failed ? 'status-chip-danger' : 'status-chip-success'}">
+                            ${esc((ev.status || 'unknown').toUpperCase())}
+                        </span>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    async function loadInvitations() {
+        if (!invitationsTableBody) return;
+
+        const result = await window.apiClient.get('/api/admin/invitations');
+
+        if (!result.ok) {
+            invitationsTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">${esc(result.data.message || 'Error fetching invitations.')}</td></tr>`;
+            return;
+        }
+
+        const invitations = result.data.invitations || [];
+        if (!invitations.length) {
+            invitationsTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">No invitations have been issued yet.</td></tr>`;
+            return;
+        }
+
+        invitationsTableBody.innerHTML = invitations.map(invite => {
+            const pending = invite.status === 'pending';
+            const statusClass = pending || invite.status === 'accepted'
+                ? 'status-chip-success'
+                : 'status-chip-danger';
+
+            return `
+                <tr>
+                    <td class="fw-semibold">${esc(invite.email)}</td>
+                    <td><span class="role-chip ${invite.role === 'admin' ? 'role-chip-admin' : 'role-chip-user'}">${esc((invite.role || 'user').toUpperCase())}</span></td>
+                    <td><span class="status-chip ${statusClass}">${esc((invite.status || 'unknown').toUpperCase())}</span></td>
+                    <td class="text-muted small">${esc(invite.invitedByEmail || '—')}</td>
+                    <td class="text-muted small font-monospace">${esc(new Date(invite.expiresAt).toLocaleDateString())}</td>
+                    <td class="text-muted small font-monospace">${esc(new Date(invite.createdAt).toLocaleDateString())}</td>
+                    <td class="text-end">
+                        ${pending && !demoAdmin
+                            ? `<button type="button" class="btn-table-action text-danger" data-invitation-id="${esc(invite.id)}">Revoke</button>`
+                            : '<span class="text-muted small">—</span>'}
+                    </td>
+                </tr>
+            `;
+        }).join('');
     }
 
     // Exposed Administrative Actions
@@ -167,6 +223,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 window.ui.showToast(res.data.message || 'Error deleting account', 'error');
             }
+        },
+
+        async revokeInvitation(invitationId, email) {
+            if (!confirm(`Revoke the pending invitation for '${email}'?`)) return;
+            const res = await window.apiClient.delete(`/api/admin/invitations/${invitationId}`);
+            if (res.ok) {
+                window.ui.showToast(res.data.message, 'success');
+                loadInvitations();
+                loadStats();
+                loadAuditLogs();
+            } else {
+                window.ui.showToast(res.data.message || 'Error revoking invitation', 'error');
+            }
         }
     };
 
@@ -193,6 +262,60 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // Invitation table actions
+    if (invitationsTableBody) {
+        invitationsTableBody.addEventListener('click', (event) => {
+            const button = event.target.closest('button[data-invitation-id]');
+            if (!button) return;
+            const row = button.closest('tr');
+            const email = row ? row.querySelector('td')?.textContent.trim() : '';
+            window.adminActions.revokeInvitation(
+                button.getAttribute('data-invitation-id'),
+                email
+            );
+        });
+    }
+
+    // Invitation creation
+    if (invitationForm && !demoAdmin) {
+        invitationForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            const emailInput = document.getElementById('invite-email-input');
+            const roleInput = document.getElementById('invite-role-input');
+            const submitBtn = document.getElementById('btn-send-invitation');
+
+            const email = emailInput ? emailInput.value.trim() : '';
+            const role = roleInput ? roleInput.value : 'admin';
+
+            if (!email) {
+                window.ui.showToast('Recipient email is required', 'error');
+                return;
+            }
+
+            window.ui.setLoading(submitBtn, true, 'Sending...');
+            const result = await window.apiClient.post('/api/admin/invitations', { email, role });
+            window.ui.setLoading(submitBtn, false, 'Send Invitation');
+
+            if (!result.ok) {
+                window.ui.showToast(result.data.message || 'Unable to send invitation', 'error');
+                return;
+            }
+
+            window.ui.showToast(result.data.message || 'Invitation sent', 'success');
+
+            if (result.data.devInviteUrl) {
+                console.info('Development invitation URL:', result.data.devInviteUrl);
+                window.ui.showToast('Development mode: invite link written to the browser console.', 'info');
+            }
+
+            invitationForm.reset();
+            loadInvitations();
+            loadStats();
+            loadAuditLogs();
+        });
+    }
+
     // Search Input with Debounce
     if (searchInput) {
         let debounceTimer;
@@ -210,6 +333,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         refreshBtn.addEventListener('click', () => {
             loadStats();
             loadUsers(searchInput ? searchInput.value.trim() : '');
+            loadInvitations();
             loadAuditLogs();
             window.ui.showToast('Administrative data refreshed', 'info');
         });
@@ -224,5 +348,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Initial Load
     loadStats();
     loadUsers();
+    loadInvitations();
     loadAuditLogs();
 });

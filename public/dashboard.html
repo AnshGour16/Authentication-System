@@ -251,16 +251,21 @@
                         </form>
                     </div>
 
-                    <!-- Active Session & History -->
+                    <!-- Active Devices & History -->
                     <div class="surface-card">
                         <div class="surface-card-header">
                             <div>
-                                <h2 class="surface-title"><i class="bi bi-clock-history text-primary"></i> Active Session & Audit Trail</h2>
-                                <p class="surface-desc">Recent authentication events recorded for this account</p>
+                                <h2 class="surface-title"><i class="bi bi-clock-history text-primary"></i> Active Devices &amp; Audit Trail</h2>
+                                <p class="surface-desc">Review every browser session holding a refresh token for this account</p>
                             </div>
-                            <button type="button" id="btn-refresh-sessions" class="btn-outline-sm">
-                                <i class="bi bi-arrow-clockwise"></i> Refresh
-                            </button>
+                            <div class="d-flex gap-2" style="gap: 8px;">
+                                <button type="button" id="btn-revoke-others" class="btn-outline-sm text-danger">
+                                    <i class="bi bi-box-arrow-right"></i> Sign Out Others
+                                </button>
+                                <button type="button" id="btn-refresh-sessions" class="btn-outline-sm">
+                                    <i class="bi bi-arrow-clockwise"></i> Refresh
+                                </button>
+                            </div>
                         </div>
 
                         <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
@@ -273,6 +278,27 @@
                             <span class="status-chip status-chip-success">ESTABLISHED</span>
                         </div>
 
+                        <label class="form-label"><i class="bi bi-laptop"></i> Active Refresh Sessions</label>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Client Device</th>
+                                        <th>Client IP</th>
+                                        <th>Started</th>
+                                        <th>Last Used</th>
+                                        <th class="text-end">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="devices-table-body">
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted py-3">Loading active devices...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <label class="form-label" style="margin-top: 22px;"><i class="bi bi-journal-text"></i> Recent Authentication Events</label>
                         <div class="table-responsive">
                             <table class="data-table">
                                 <thead>

@@ -23,19 +23,12 @@ const userSchema = new mongoose.Schema(
             minlength: [8, "Password must be at least 8 characters long"],
             select: false
         },
-        otp: {
-            type: String,
-            default: null,
-            select: false
-        },
-        otpExpiresAt: {
-            type: Date,
-            default: null,
-            select: false
-        },
-        otpAttempts: {
-            type: Number,
-            default: 0
+        // Defaults to true so legacy and demo accounts are not locked out
+        // when email verification is enabled. New registrations explicitly
+        // set false when verification is required.
+        emailVerified: {
+            type: Boolean,
+            default: true
         },
         role: {
             type: String,
@@ -97,9 +90,6 @@ userSchema.set("toJSON", {
         // Defence in depth: never serialise credentials or reset secrets.
         delete ret.__v;
         delete ret.password;
-        delete ret.otp;
-        delete ret.otpExpiresAt;
-        delete ret.otpAttempts;
         return ret;
     }
 });

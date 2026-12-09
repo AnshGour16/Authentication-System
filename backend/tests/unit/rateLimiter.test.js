@@ -1,10 +1,11 @@
-const { apiLimiter, authLimiter, otpLimiter } = require("../../middleware/rateLimiter");
+const { apiLimiter, authLimiter, otpLimiter, invitationLimiter } = require("../../middleware/rateLimiter");
 
 describe("Unit Test: Rate Limiter Middleware", () => {
-    it("should export apiLimiter, authLimiter, and otpLimiter as middleware functions", () => {
+    it("should export every limiter as a middleware function", () => {
         expect(typeof apiLimiter).toBe("function");
         expect(typeof authLimiter).toBe("function");
         expect(typeof otpLimiter).toBe("function");
+        expect(typeof invitationLimiter).toBe("function");
     });
 
     it("should skip rate limiting when NODE_ENV is 'test'", async () => {

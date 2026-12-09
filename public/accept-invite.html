@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Accept Invitation — SecureAuth Platform</title>
+    <meta name="description" content="Accept your SecureAuth administrator invitation and create your account.">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="ambient-glow-wrapper" aria-hidden="true">
+        <div class="glow-orb glow-orb-1"></div>
+        <div class="glow-orb glow-orb-2"></div>
+        <div class="glow-orb glow-orb-3"></div>
+    </div>
+    <div class="grid-mesh" aria-hidden="true"></div>
+
+    <nav class="navbar" aria-label="Main Navigation">
+        <div class="navbar-container">
+            <a href="index.html" class="navbar-brand">
+                <div class="brand-icon"><i class="bi bi-shield-check"></i></div>
+                <span>SecureAuth</span>
+            </a>
+            <div class="navbar-actions">
+                <a href="/api-docs" class="btn-outline-sm"><i class="bi bi-braces"></i> API Reference</a>
+                <a href="login.html" class="btn-outline-sm"><i class="bi bi-box-arrow-in-right"></i> Sign In</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="auth-wrapper">
+        <div class="auth-card">
+            <header class="auth-header">
+                <div class="auth-header-icon">
+                    <i class="bi bi-person-plus-fill"></i>
+                </div>
+                <h1 class="auth-title">Accept Invitation</h1>
+                <p class="auth-subtitle" id="invite-subtitle">Validating your invitation...</p>
+            </header>
+
+            <div id="invite-status" class="alert-banner d-none" role="status">
+                <i class="bi bi-info-circle-fill"></i>
+                <span id="invite-status-text"></span>
+            </div>
+
+            <div id="invite-details" class="d-none" style="background: var(--surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px 16px; margin-bottom: 18px;">
+                <div class="d-flex justify-content-between align-items-center" style="gap: 12px;">
+                    <div>
+                        <div class="text-muted small">Invited address</div>
+                        <div class="fw-semibold" id="invite-email">—</div>
+                    </div>
+                    <span class="role-chip role-chip-admin" id="invite-role">ADMIN</span>
+                </div>
+                <div class="text-muted small" style="margin-top: 8px;">
+                    Invited by <span id="invite-sender">an administrator</span>
+                </div>
+            </div>
+
+            <form id="accept-invite-form" class="d-none" novalidate>
+                <div class="form-group">
+                    <label class="form-label" for="invite-name">Display Name</label>
+                    <div class="input-container">
+                        <i class="bi bi-person input-icon"></i>
+                        <input type="text" id="invite-name" class="form-input" placeholder="Your full name" required maxlength="100" autocomplete="name">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="invite-password">Password</label>
+                    <div class="input-container">
+                        <i class="bi bi-key input-icon"></i>
+                        <input type="password" id="invite-password" class="form-input" placeholder="Create a strong password" required autocomplete="new-password">
+                        <button type="button" class="toggle-password-btn" data-target="invite-password" aria-label="Toggle password visibility">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="invite-confirm">Confirm Password</label>
+                    <div class="input-container">
+                        <i class="bi bi-shield-check input-icon"></i>
+                        <input type="password" id="invite-confirm" class="form-input" placeholder="Confirm your password" required autocomplete="new-password">
+                        <button type="button" class="toggle-password-btn" data-target="invite-confirm" aria-label="Toggle password visibility">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="accept-invite-btn" class="btn-primary" style="margin-top: 8px;">
+                    <span>Create Account</span>
+                    <i class="bi bi-check-circle-fill"></i>
+                </button>
+            </form>
+
+            <div id="invite-error-actions" class="d-none">
+                <a href="login.html" class="btn-primary" style="text-decoration: none; text-align: center;">
+                    <span>Go to Sign In</span>
+                    <i class="bi bi-arrow-right"></i>
+                </a>
+            </div>
+
+            <footer style="text-align: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border-subtle);">
+                <span class="text-muted small">Invitations expire after 7 days.</span>
+            </footer>
+        </div>
+    </main>
+
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/pages/accept-invite.js"></script>
+</body>
+</html>

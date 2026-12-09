@@ -5,11 +5,15 @@ const {
     updateUserRole,
     toggleUserStatus,
     deleteUser,
-    getAuditLogs
+    getAuditLogs,
+    createInvitation,
+    listInvitations,
+    revokeInvitation
 } = require("../controllers/adminController");
 const authMiddleware = require("../middleware/authMiddleware");
 const { authorizeRoles } = require("../middleware/roleMiddleware");
 const demoReadOnly = require("../middleware/demoMiddleware");
+const { invitationLimiter } = require("../middleware/rateLimiter");
 
 const router = express.Router();
 
@@ -26,7 +30,12 @@ router.patch("/users/:id/role", demoReadOnly, updateUserRole);
 router.patch("/users/:id/status", demoReadOnly, toggleUserStatus);
 router.delete("/users/:id", demoReadOnly, deleteUser);
 
-// 3. Security Audit Logs
+// 3. Security Audit Logs (append-only collection)
 router.get("/audit-logs", getAuditLogs);
+
+// 4. Admin invitations. Demo admins are read-only.
+router.get("/invitations", listInvitations);
+router.post("/invitations", demoReadOnly, invitationLimiter, createInvitation);
+router.delete("/invitations/:id", demoReadOnly, revokeInvitation);
 
 module.exports = router;

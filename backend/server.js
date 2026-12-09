@@ -9,6 +9,7 @@ const helmet = require("helmet");
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const openapi = require("./openapi");
 const { apiLimiter } = require("./middleware/rateLimiter");
 
 const app = express();
@@ -83,6 +84,12 @@ app.use(
 app.use(express.json({ limit: "20kb" }));
 app.use(express.urlencoded({ extended: true, limit: "20kb" }));
 app.use(cookieParser());
+
+// The OpenAPI document is static JSON; keep it available even while the
+// database is reconnecting so operators can still read the API contract.
+app.get("/api/docs.json", (req, res) => {
+    res.json(openapi);
+});
 
 // General API Rate Limiting
 app.use("/api", apiLimiter);
@@ -168,9 +175,12 @@ app.use(express.static(publicDir));
 app.get("/login", (req, res) => res.sendFile(path.join(publicDir, "login.html")));
 app.get("/register", (req, res) => res.sendFile(path.join(publicDir, "register.html")));
 app.get("/forgot-password", (req, res) => res.sendFile(path.join(publicDir, "forgot-password.html")));
+app.get("/verify-email", (req, res) => res.sendFile(path.join(publicDir, "verify-email.html")));
+app.get("/accept-invite", (req, res) => res.sendFile(path.join(publicDir, "accept-invite.html")));
 app.get("/dashboard", (req, res) => res.sendFile(path.join(publicDir, "dashboard.html")));
 app.get("/admin", (req, res) => res.sendFile(path.join(publicDir, "admin.html")));
 app.get("/docs", (req, res) => res.sendFile(path.join(publicDir, "docs.html")));
+app.get("/api-docs", (req, res) => res.sendFile(path.join(publicDir, "swagger.html")));
 
 // Fallback to index.html for unknown frontend routes
 app.use((req, res) => {

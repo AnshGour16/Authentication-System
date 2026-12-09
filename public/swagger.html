@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>API Reference — SecureAuth Platform</title>
+    <meta name="description" content="Interactive OpenAPI reference for the SecureAuth authentication API.">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="vendor/swagger-ui/swagger-ui.css">
+    <style>
+        .swagger-page {
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 24px 20px 60px;
+        }
+        .swagger-intro {
+            background: var(--surface-1);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 20px 24px;
+            margin-bottom: 20px;
+        }
+        .swagger-intro h1 {
+            font-size: 22px;
+            font-weight: 800;
+            margin: 0 0 6px;
+        }
+        .swagger-intro p {
+            color: var(--text-muted);
+            margin: 0;
+            font-size: 14px;
+        }
+        .swagger-shell {
+            background: #ffffff;
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            border: 1px solid var(--border-subtle);
+        }
+        .swagger-ui .topbar { display: none; }
+        .swagger-ui .info { margin: 24px 0; }
+    </style>
+</head>
+<body>
+    <div class="ambient-glow-wrapper" aria-hidden="true">
+        <div class="glow-orb glow-orb-1"></div>
+        <div class="glow-orb glow-orb-2"></div>
+        <div class="glow-orb glow-orb-3"></div>
+    </div>
+    <div class="grid-mesh" aria-hidden="true"></div>
+
+    <nav class="navbar" aria-label="Main Navigation">
+        <div class="navbar-container">
+            <a href="index.html" class="navbar-brand">
+                <div class="brand-icon"><i class="bi bi-shield-check"></i></div>
+                <span>SecureAuth <span class="brand-badge">API</span></span>
+            </a>
+            <div class="navbar-actions">
+                <a href="docs.html" class="btn-outline-sm"><i class="bi bi-terminal"></i> API Console</a>
+                <a href="dashboard.html" class="btn-outline-sm"><i class="bi bi-person"></i> Dashboard</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="swagger-page">
+        <div class="swagger-intro">
+            <h1><i class="bi bi-braces text-primary"></i> OpenAPI Reference</h1>
+            <p>
+                Generated from <code>/api/docs.json</code>. Use <strong>Authorize</strong> with a Bearer
+                access token from <code>POST /api/auth/login</code>. Refresh-cookie endpoints work
+                automatically in a browser that already holds the httpOnly session cookie.
+            </p>
+        </div>
+        <div class="swagger-shell">
+            <div id="swagger-ui"></div>
+        </div>
+    </main>
+
+    <script src="vendor/swagger-ui/swagger-ui-bundle.js"></script>
+    <script src="vendor/swagger-ui/swagger-ui-standalone-preset.js"></script>
+    <script src="js/pages/swagger-init.js"></script>
+</body>
+</html>

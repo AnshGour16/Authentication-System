@@ -1,6 +1,6 @@
-const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const { verifyToken } = require("../utils/token");
 
 /**
  * Verifies the bearer token, then re-loads the user from MongoDB.
@@ -31,7 +31,7 @@ const authMiddleware = async (req, res, next) => {
 
         let decoded;
         try {
-            decoded = jwt.verify(parts[1], process.env.JWT_SECRET);
+            decoded = verifyToken(parts[1]);
         } catch (tokenError) {
             return res.status(401).json({
                 success: false,
