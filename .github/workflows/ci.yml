@@ -46,5 +46,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify disposable MongoDB is reachable
+        run: |
+          node -e "
+          const { MongoClient } = require('mongodb');
+          const client = new MongoClient(process.env.MONGO_URI_TEST, { serverSelectionTimeoutMS: 5000 });
+          client.connect()
+            .then(() => client.db().command({ ping: 1 }))
+            .then(() => { console.log('MongoDB reachable'); return client.close(); })
+            .catch((error) => { console.error(error); process.exit(1); });
+          "
+
       - name: Run unit and integration tests
         run: npm test

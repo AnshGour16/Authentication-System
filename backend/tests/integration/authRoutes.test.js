@@ -30,10 +30,10 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
 
     beforeAll(async () => {
         if (mongoose.connection.readyState !== 1) {
-            await mongoose.connect(testMongoUri);
+            await mongoose.connect(testMongoUri, { serverSelectionTimeoutMS: 5000 });
         }
         await User.deleteMany({ email: testUser.email });
-    }, 20000);
+    }, 30000);
 
     afterAll(async () => {
         await User.deleteMany({ email: testUser.email });
