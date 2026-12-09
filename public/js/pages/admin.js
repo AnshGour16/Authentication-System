@@ -6,6 +6,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!auth) return;
 
     const currentAdmin = auth.user;
+    const demoAdmin = Boolean(currentAdmin.isDemo);
+    const esc = (value) => window.ui.escapeHtml(value);
+    const usersTableBody = document.getElementById('users-table-body');
+    const auditTableBody = document.getElementById('audit-table-body');
+    const searchInput = document.getElementById('search-users-input');
+
+    if (demoAdmin) {
+        const notice = document.getElementById('demo-mode-notice');
+        if (notice) notice.classList.remove('d-none');
+    }
 
     async function loadStats() {
         const result = await window.apiClient.get('/api/admin/stats');
@@ -25,66 +35,67 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function loadUsers(search = '') {
-        const tbody = document.getElementById('users-table-body');
-        if (!tbody) return;
+        if (!usersTableBody) return;
 
         const endpoint = search ? `/api/admin/users?search=${encodeURIComponent(search)}` : '/api/admin/users';
         const result = await window.apiClient.get(endpoint);
 
         if (!result.ok) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${result.data.message || 'Error fetching user directory.'}</td></tr>`;
+            usersTableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${esc(result.data.message || 'Error fetching user directory.')}</td></tr>`;
             return;
         }
 
         const users = result.data.users || [];
         if (!users.length) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No records found matching query.</td></tr>`;
+            usersTableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No records found matching query.</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = users.map(u => {
+        usersTableBody.innerHTML = users.map(u => {
             const isSelf = u.id === currentAdmin.id;
             const roleClass = u.role === 'admin' ? 'role-chip-admin' : 'role-chip-user';
             const statusClass = u.isLocked ? 'status-chip-danger' : (u.isActive ? 'status-chip-success' : 'status-chip-danger');
             const statusLabel = u.isLocked ? 'LOCKED' : (u.isActive ? 'ACTIVE' : 'SUSPENDED');
+            const initial = (u.name || 'U').charAt(0).toUpperCase();
+            const demoBadge = u.isDemo ? '<span class="badge-self ms-1">Demo</span>' : '';
 
             return `
                 <tr>
                     <td>
                         <div class="d-flex align-items-center gap-3">
-                            <div class="table-avatar">${(u.name || 'U').charAt(0).toUpperCase()}</div>
+                            <div class="table-avatar">${esc(initial)}</div>
                             <div>
-                                <div class="fw-semibold text-primary-content">${u.name} ${isSelf ? '<span class="badge-self">You</span>' : ''}</div>
-                                <div class="text-muted small">${u.email}</div>
+                                <div class="fw-semibold text-primary-content">${esc(u.name || 'Unnamed user')} ${isSelf ? '<span class="badge-self">You</span>' : ''}${demoBadge}</div>
+                                <div class="text-muted small">${esc(u.email)}</div>
                             </div>
                         </div>
                     </td>
                     <td>
-                        <span class="role-chip ${roleClass}">${(u.role || 'user').toUpperCase()}</span>
+                        <span class="role-chip ${roleClass}">${esc((u.role || 'user').toUpperCase())}</span>
                     </td>
                     <td>
                         <span class="status-chip ${statusClass}">${statusLabel}</span>
                     </td>
                     <td class="text-muted small font-monospace">
-                        ${u.lastLogin ? new Date(u.lastLogin).toLocaleDateString() : 'None'}
+                        ${u.lastLogin ? esc(new Date(u.lastLogin).toLocaleDateString()) : 'None'}
                     </td>
                     <td class="text-muted small font-monospace">
-                        ${new Date(u.createdAt).toLocaleDateString()}
+                        ${esc(new Date(u.createdAt).toLocaleDateString())}
                     </td>
                     <td class="text-end">
-                        ${isSelf ? '<span class="text-muted small">Protected</span>' : `
+                        ${demoAdmin ? '<span class="text-muted small">Read-only demo</span>' : (isSelf ? '<span class="text-muted small">Protected</span>' : `
                             <div class="btn-group-actions">
-                                <button type="button" class="btn-table-action" onclick="window.adminActions.toggleRole('${u.id}', '${u.role === 'admin' ? 'user' : 'admin'}')">
+                                <button type="button" class="btn-table-action" data-action="toggle-role" data-user-id="${esc(u.id)}" data-role="${u.role === 'admin' ? 'user' : 'admin'}">
                                     ${u.role === 'admin' ? 'Demote' : 'Promote'}
                                 </button>
-                                <button type="button" class="btn-table-action" onclick="window.adminActions.toggleStatus('${u.id}', ${!u.isActive})">
+                                <button type="button" class="btn-table-action" data-action="toggle-status" data-user-id="${esc(u.id)}" data-active="${!u.isActive}">
                                     ${u.isActive ? 'Suspend' : 'Activate'}
                                 </button>
-                                <button type="button" class="btn-table-action text-danger" onclick="window.adminActions.deleteUser('${u.id}', '${u.name}')">
+                                <button type="button" class="btn-table-action text-danger" data-action="delete-user" data-user-id="${esc(u.id)}" data-user-name="${esc(u.name || u.email)}">
                                     Delete
                                 </button>
                             </div>
-                        `}
+                        `)}
                     </td>
                 </tr>
             `;
@@ -92,27 +103,26 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function loadAuditLogs() {
-        const tbody = document.getElementById('audit-table-body');
-        if (!tbody) return;
+        if (!auditTableBody) return;
 
         const result = await window.apiClient.get('/api/admin/audit-logs');
 
         if (!result.ok || !result.data.events || !result.data.events.length) {
-            tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">No audit events logged yet.</td></tr>`;
+            auditTableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">No audit events logged yet.</td></tr>`;
             return;
         }
 
-        tbody.innerHTML = result.data.events.map(ev => `
+        auditTableBody.innerHTML = result.data.events.map(ev => `
             <tr>
-                <td class="text-muted small font-monospace">${new Date(ev.timestamp).toLocaleString()}</td>
-                <td class="fw-semibold">${ev.userName}</td>
-                <td class="text-muted small">${ev.userEmail}</td>
-                <td><span class="role-chip ${ev.role === 'admin' ? 'role-chip-admin' : 'role-chip-user'}">${ev.role.toUpperCase()}</span></td>
-                <td class="font-monospace small">${ev.ip || '127.0.0.1'}</td>
-                <td class="text-muted small">${ev.device}</td>
+                <td class="text-muted small font-monospace">${esc(new Date(ev.timestamp).toLocaleString())}</td>
+                <td class="fw-semibold">${esc(ev.userName || 'Unknown')}</td>
+                <td class="text-muted small">${esc(ev.userEmail || '')}</td>
+                <td><span class="role-chip ${ev.role === 'admin' ? 'role-chip-admin' : 'role-chip-user'}">${esc((ev.role || 'user').toUpperCase())}</span></td>
+                <td class="font-monospace small">${esc(ev.ip || 'unknown')}</td>
+                <td class="text-muted small">${esc(ev.device || 'Unknown')}</td>
                 <td>
                     <span class="status-chip ${ev.status === 'failed' ? 'status-chip-danger' : 'status-chip-success'}">
-                        ${ev.status.toUpperCase()}
+                        ${esc((ev.status || 'unknown').toUpperCase())}
                     </span>
                 </td>
             </tr>
@@ -126,7 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await window.apiClient.patch(`/api/admin/users/${userId}/role`, { role: newRole });
             if (res.ok) {
                 window.ui.showToast(res.data.message, 'success');
-                loadUsers(document.getElementById('search-users-input').value.trim());
+                loadUsers(searchInput ? searchInput.value.trim() : '');
                 loadStats();
             } else {
                 window.ui.showToast(res.data.message || 'Error updating role', 'error');
@@ -139,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await window.apiClient.patch(`/api/admin/users/${userId}/status`, { isActive: newStatus });
             if (res.ok) {
                 window.ui.showToast(res.data.message, 'success');
-                loadUsers(document.getElementById('search-users-input').value.trim());
+                loadUsers(searchInput ? searchInput.value.trim() : '');
                 loadStats();
             } else {
                 window.ui.showToast(res.data.message || 'Error updating account status', 'error');
@@ -151,16 +161,39 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await window.apiClient.delete(`/api/admin/users/${userId}`);
             if (res.ok) {
                 window.ui.showToast(res.data.message, 'success');
-                loadUsers(document.getElementById('search-users-input').value.trim());
+                loadUsers(searchInput ? searchInput.value.trim() : '');
                 loadStats();
+                loadAuditLogs();
             } else {
                 window.ui.showToast(res.data.message || 'Error deleting account', 'error');
             }
         }
     };
 
+    // Delegated handlers keep inline JavaScript out of the markup (CSP-safe).
+    if (usersTableBody) {
+        usersTableBody.addEventListener('click', (event) => {
+            const button = event.target.closest('button[data-action]');
+            if (!button) return;
+
+            const userId = button.getAttribute('data-user-id');
+            switch (button.getAttribute('data-action')) {
+                case 'toggle-role':
+                    window.adminActions.toggleRole(userId, button.getAttribute('data-role'));
+                    break;
+                case 'toggle-status':
+                    window.adminActions.toggleStatus(userId, button.getAttribute('data-active') === 'true');
+                    break;
+                case 'delete-user':
+                    window.adminActions.deleteUser(userId, button.getAttribute('data-user-name'));
+                    break;
+                default:
+                    break;
+            }
+        });
+    }
+
     // Search Input with Debounce
-    const searchInput = document.getElementById('search-users-input');
     if (searchInput) {
         let debounceTimer;
         searchInput.addEventListener('input', (e) => {

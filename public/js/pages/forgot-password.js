@@ -217,8 +217,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            if (newPassword.length < 6) {
-                window.ui.showToast('Password must contain at least 6 characters', 'error');
+            const policy = window.ui.evaluatePassword(newPassword);
+            if (!Object.values(policy.rules).every(Boolean)) {
+                window.ui.showToast('Password must be 8+ characters with upper, lower, number, and symbol', 'error');
                 return;
             }
 

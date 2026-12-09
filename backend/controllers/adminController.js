@@ -1,20 +1,33 @@
 const mongoose = require("mongoose");
 const User = require("../models/User");
 
+// Escape user-supplied text before building a RegExp. Without this, input
+// like ".*" or "(a+)+" becomes an expensive or unintended pattern.
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // 1. GET SYSTEM-WIDE ADMIN STATS
 const getStats = async (req, res) => {
     try {
-        const totalUsers = await User.countDocuments();
-        const activeUsers = await User.countDocuments({ isActive: { $ne: false } });
-        const inactiveUsers = await User.countDocuments({ isActive: false });
-        const adminCount = await User.countDocuments({ role: "admin" });
-        
-        // Users registered in last 24 hours
+        // Demo admins must only see demo data. Real deployments keep the full
+        // picture for real admins.
+        const base = req.user.isDemo ? { isDemo: true } : {};
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        const newUsers24h = await User.countDocuments({ createdAt: { $gte: oneDayAgo } });
 
-        // Users currently locked
-        const lockedUsers = await User.countDocuments({ lockUntil: { $gt: new Date() } });
+        const [
+            totalUsers,
+            activeUsers,
+            inactiveUsers,
+            adminCount,
+            newUsers24h,
+            lockedUsers
+        ] = await Promise.all([
+            User.countDocuments(base),
+            User.countDocuments({ ...base, isActive: { $ne: false } }),
+            User.countDocuments({ ...base, isActive: false }),
+            User.countDocuments({ ...base, role: "admin" }),
+            User.countDocuments({ ...base, createdAt: { $gte: oneDayAgo } }),
+            User.countDocuments({ ...base, lockUntil: { $gt: new Date() } })
+        ]);
 
         res.status(200).json({
             success: true,
@@ -42,14 +55,21 @@ const getAllUsers = async (req, res) => {
         const { search } = req.query;
         let query = {};
 
+        // The public demo admin only sees demo users, never real accounts.
+        if (req.user.isDemo) {
+            query.isDemo = true;
+        }
+
         if (search && typeof search === "string" && search.trim().length > 0) {
-            const regex = new RegExp(search.trim(), "i");
+            const safeSearch = escapeRegex(search.trim()).slice(0, 100);
+            const regex = new RegExp(safeSearch, "i");
             query.$or = [{ name: regex }, { email: regex }];
         }
 
         const users = await User.find(query)
             .select("-password -otp -otpExpiresAt")
             .sort({ createdAt: -1 })
+            .limit(500)
             .lean();
 
         res.status(200).json({
@@ -61,6 +81,7 @@ const getAllUsers = async (req, res) => {
                 email: u.email,
                 role: u.role || "user",
                 isActive: u.isActive !== false,
+                isDemo: Boolean(u.isDemo),
                 isLocked: Boolean(u.lockUntil && new Date(u.lockUntil) > new Date()),
                 lastLogin: u.lastLogin || null,
                 lastLoginIp: u.lastLoginIp || null,
@@ -113,7 +134,13 @@ const updateUserRole = async (req, res) => {
             });
         }
 
+        const roleChanged = user.role !== role;
         user.role = role;
+        if (roleChanged) {
+            // Invalidate the target's existing JWTs so a demotion or
+            // promotion applies on their very next request.
+            user.tokenVersion = (user.tokenVersion || 0) + 1;
+        }
         await user.save();
 
         res.status(200).json({
@@ -172,6 +199,10 @@ const toggleUserStatus = async (req, res) => {
         }
 
         user.isActive = isActive;
+        // Any status change must invalidate outstanding tokens. This makes a
+        // suspension bite immediately and keeps reactivated accounts from
+        // reusing tokens issued before the suspension.
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
         // If re-activating, also clear any lockout
         if (isActive) {
             user.lockUntil = null;
@@ -242,9 +273,14 @@ const deleteUser = async (req, res) => {
 // 6. GET SECURITY AUDIT LOGS
 const getAuditLogs = async (req, res) => {
     try {
-        // Collect latest login activities across users
-        const usersWithHistory = await User.find({ "loginHistory.0": { $exists: true } })
-            .select("name email role loginHistory")
+        // Collect latest login activities. Demo admins only see demo events.
+        const query = { "loginHistory.0": { $exists: true } };
+        if (req.user.isDemo) {
+            query.isDemo = true;
+        }
+
+        const usersWithHistory = await User.find(query)
+            .select("name email role isDemo loginHistory")
             .lean();
 
         let events = [];

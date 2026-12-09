@@ -80,7 +80,7 @@ describe("Unit Test: User Model Schema Validation", () => {
         }
     });
 
-    it("should fail validation if password is shorter than 6 characters", async () => {
+    it("should fail validation if password is shorter than 8 characters", async () => {
         const user = new User({
             name: "Test User",
             email: "test@example.com",
@@ -96,6 +96,33 @@ describe("Unit Test: User Model Schema Validation", () => {
 
         expect(error).toBeDefined();
         expect(error.errors.password).toBeDefined();
-        expect(error.errors.password.message).toBe("Password must be at least 6 characters long");
+        expect(error.errors.password.message).toBe("Password must be at least 8 characters long");
+    });
+
+    it("should default tokenVersion to 0 and isDemo to false", () => {
+        const user = new User({
+            name: "Test User",
+            email: "test@example.com",
+            password: "password123"
+        });
+
+        expect(user.tokenVersion).toBe(0);
+        expect(user.isDemo).toBe(false);
+    });
+
+    it("should strip sensitive fields from toJSON output", () => {
+        const user = new User({
+            name: "Test User",
+            email: "test@example.com",
+            password: "password123",
+            otp: "123456"
+        });
+
+        const json = user.toJSON();
+        expect(json.password).toBeUndefined();
+        expect(json.otp).toBeUndefined();
+        expect(json.otpExpiresAt).toBeUndefined();
+        expect(json.otpAttempts).toBeUndefined();
+        expect(json.email).toBe("test@example.com");
     });
 });

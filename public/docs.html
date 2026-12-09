@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>REST API Documentation — SecureAuth Platform</title>
+    <meta name="description" content="Interactive REST API reference for SecureAuth: registration, login, OTP password recovery, protected profile and session endpoints, and administrative RBAC operations.">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +39,7 @@
     <main class="app-container">
         
         <header style="margin-bottom: 28px;">
-            <div class="brand-badge" style="display: inline-block; margin-bottom: 10px;">OpenAPI v3.0 REST Specification</div>
+            <div class="brand-badge" style="display: inline-block; margin-bottom: 10px;">Interactive REST API Console</div>
             <h1 style="font-size: 28px; font-weight: 800; letter-spacing: -0.02em;">Interactive API Console</h1>
             <p class="text-muted small" style="max-width: 750px; margin-top: 4px;">
                 Complete endpoint reference for Public, Bearer-Protected, and RBAC Administrator operations. Test endpoints live against the running backend engine.
@@ -68,11 +69,11 @@
 
         <!-- POST /api/auth/register -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-register')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-register" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-post">POST</span>
                     <strong class="font-monospace small">/api/auth/register</strong>
-                    <span class="text-muted small">Create user account with salted password hashing</span>
+                    <span class="text-muted small">Create a standard user account (role is server-assigned)</span>
                 </div>
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
@@ -81,10 +82,9 @@
                 <textarea id="body-req-register" class="code-console" style="width: 100%; height: 95px; margin-bottom: 10px;">{
   "name": "Jane Examiner",
   "email": "examiner@demo.com",
-  "password": "Password123!",
-  "role": "user"
+  "password": "Password123!"
 }</textarea>
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/auth/register', 'POST', 'body-req-register', 'res-output-register', false)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/register" data-api-method="POST" data-api-body="body-req-register" data-api-output="res-output-register" data-api-protected="false">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-register" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -93,7 +93,7 @@
 
         <!-- POST /api/auth/login -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-login')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-login" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-post">POST</span>
                     <strong class="font-monospace small">/api/auth/login</strong>
@@ -107,7 +107,7 @@
   "email": "admin@demo.com",
   "password": "AdminPass123!"
 }</textarea>
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/auth/login', 'POST', 'body-req-login', 'res-output-login', false)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/login" data-api-method="POST" data-api-body="body-req-login" data-api-output="res-output-login" data-api-protected="false">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-login" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -116,11 +116,11 @@
 
         <!-- POST /api/auth/forgot-password -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-forgot')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-forgot" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-post">POST</span>
                     <strong class="font-monospace small">/api/auth/forgot-password</strong>
-                    <span class="text-muted small">Generate cryptographic 6-digit OTP code (10m TTL)</span>
+                    <span class="text-muted small">Generate a cryptographically secure 6-digit OTP (10m TTL)</span>
                 </div>
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
@@ -129,7 +129,7 @@
                 <textarea id="body-req-forgot" class="code-console" style="width: 100%; height: 65px; margin-bottom: 10px;">{
   "email": "user@demo.com"
 }</textarea>
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/auth/forgot-password', 'POST', 'body-req-forgot', 'res-output-forgot', false)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/forgot-password" data-api-method="POST" data-api-body="body-req-forgot" data-api-output="res-output-forgot" data-api-protected="false">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-forgot" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -143,7 +143,7 @@
 
         <!-- GET /api/auth/profile -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-profile')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-profile" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-get">GET</span>
                     <strong class="font-monospace small">/api/auth/profile</strong>
@@ -152,7 +152,7 @@
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
             <div id="ep-card-profile" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/auth/profile', 'GET', null, 'res-output-profile', true)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/profile" data-api-method="GET" data-api-output="res-output-profile" data-api-protected="true">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-profile" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -161,7 +161,7 @@
 
         <!-- GET /api/auth/sessions -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-sessions')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-sessions" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-get">GET</span>
                     <strong class="font-monospace small">/api/auth/sessions</strong>
@@ -170,7 +170,7 @@
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
             <div id="ep-card-sessions" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/auth/sessions', 'GET', null, 'res-output-sessions', true)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/sessions" data-api-method="GET" data-api-output="res-output-sessions" data-api-protected="true">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-sessions" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -184,7 +184,7 @@
 
         <!-- GET /api/admin/stats -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-admin-stats')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-admin-stats" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-get">GET</span>
                     <strong class="font-monospace small">/api/admin/stats</strong>
@@ -193,7 +193,7 @@
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
             <div id="ep-card-admin-stats" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/admin/stats', 'GET', null, 'res-output-admin-stats', true)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/admin/stats" data-api-method="GET" data-api-output="res-output-admin-stats" data-api-protected="true">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-admin-stats" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -202,7 +202,7 @@
 
         <!-- GET /api/admin/users -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-admin-users')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-admin-users" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-get">GET</span>
                     <strong class="font-monospace small">/api/admin/users</strong>
@@ -211,7 +211,7 @@
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
             <div id="ep-card-admin-users" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/admin/users', 'GET', null, 'res-output-admin-users', true)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/admin/users" data-api-method="GET" data-api-output="res-output-admin-users" data-api-protected="true">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-admin-users" class="code-console d-none" style="margin-top: 10px;"></pre>
@@ -220,7 +220,7 @@
 
         <!-- GET /api/admin/audit-logs -->
         <article class="endpoint-card">
-            <div class="endpoint-summary" onclick="toggleEndpointCard('ep-card-admin-audit')">
+            <div class="endpoint-summary" data-toggle-target="ep-card-admin-audit" role="button" tabindex="0" aria-expanded="false">
                 <div style="display: flex; align-items: center; gap: 12px;">
                     <span class="method-badge method-get">GET</span>
                     <strong class="font-monospace small">/api/admin/audit-logs</strong>
@@ -229,7 +229,7 @@
                 <i class="bi bi-chevron-down text-muted"></i>
             </div>
             <div id="ep-card-admin-audit" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
-                <button type="button" class="btn-primary-sm" onclick="executeApiCall('/api/admin/audit-logs', 'GET', null, 'res-output-admin-audit', true)">
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/admin/audit-logs" data-api-method="GET" data-api-output="res-output-admin-audit" data-api-protected="true">
                     <i class="bi bi-play-fill"></i> Send Request
                 </button>
                 <pre id="res-output-admin-audit" class="code-console d-none" style="margin-top: 10px;"></pre>

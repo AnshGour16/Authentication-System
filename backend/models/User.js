@@ -15,20 +15,23 @@ const userSchema = new mongoose.Schema(
             lowercase: true,
             trim: true,
             maxlength: [255, "Email cannot exceed 255 characters"],
-            match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Please provide a valid email address"]
+            match: [/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/, "Please provide a valid email address"]
         },
         password: {
             type: String,
             required: [true, "Password is required"],
-            minlength: [6, "Password must be at least 6 characters long"]
+            minlength: [8, "Password must be at least 8 characters long"],
+            select: false
         },
         otp: {
             type: String,
-            default: null
+            default: null,
+            select: false
         },
         otpExpiresAt: {
             type: Date,
-            default: null
+            default: null,
+            select: false
         },
         otpAttempts: {
             type: Number,
@@ -42,6 +45,15 @@ const userSchema = new mongoose.Schema(
         isActive: {
             type: Boolean,
             default: true
+        },
+        isDemo: {
+            type: Boolean,
+            default: false,
+            index: true
+        },
+        tokenVersion: {
+            type: Number,
+            default: 0
         },
         loginAttempts: {
             type: Number,
@@ -66,7 +78,7 @@ const userSchema = new mongoose.Schema(
         loginHistory: [
             {
                 timestamp: { type: Date, default: Date.now },
-                ip: { type: String, default: "127.0.0.1" },
+                ip: { type: String, default: "unknown" },
                 device: { type: String, default: "Unknown" },
                 status: { type: String, enum: ["success", "failed"], default: "success" }
             }
@@ -82,7 +94,12 @@ userSchema.set("toJSON", {
     transform: (doc, ret) => {
         ret.id = ret._id;
         ret.created_at = ret.createdAt;
+        // Defence in depth: never serialise credentials or reset secrets.
         delete ret.__v;
+        delete ret.password;
+        delete ret.otp;
+        delete ret.otpExpiresAt;
+        delete ret.otpAttempts;
         return ret;
     }
 });

@@ -1,5 +1,8 @@
 /**
  * Interactive API Documentation Controller
+ *
+ * All handlers are registered with addEventListener so the page works under
+ * a strict Content-Security-Policy (no inline JavaScript).
  */
 document.addEventListener('DOMContentLoaded', () => {
     const tokenInput = document.getElementById('docs-bearer-token');
@@ -25,10 +28,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // Toggle Endpoint Cards
     window.toggleEndpointCard = (id) => {
         const body = document.getElementById(id);
-        if (body) {
-            body.classList.toggle('d-none');
-        }
+        if (!body) return;
+        const isHidden = body.classList.toggle('d-none');
+        const trigger = document.querySelector(`[data-toggle-target="${id}"]`);
+        if (trigger) trigger.setAttribute('aria-expanded', String(!isHidden));
     };
+
+    document.querySelectorAll('[data-toggle-target]').forEach((trigger) => {
+        const activate = () => window.toggleEndpointCard(trigger.getAttribute('data-toggle-target'));
+        trigger.addEventListener('click', activate);
+        trigger.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                activate();
+            }
+        });
+    });
 
     // Live API Execution Handler
     window.executeApiCall = async (endpoint, method, bodyElementId, outputElementId, isProtected) => {
@@ -76,4 +91,17 @@ document.addEventListener('DOMContentLoaded', () => {
             window.ui.showToast(`${method} ${endpoint} -> ${result.status} Error`, 'error');
         }
     };
+
+    // Wire the request buttons declared with data attributes.
+    document.querySelectorAll('[data-api-endpoint]').forEach((button) => {
+        button.addEventListener('click', () => {
+            window.executeApiCall(
+                button.getAttribute('data-api-endpoint'),
+                button.getAttribute('data-api-method'),
+                button.getAttribute('data-api-body'),
+                button.getAttribute('data-api-output'),
+                button.getAttribute('data-api-protected') === 'true'
+            );
+        });
+    });
 });
