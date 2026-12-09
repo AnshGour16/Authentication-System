@@ -358,17 +358,17 @@ A full machine-readable OpenAPI 3.0 specification is served at `/api/docs.json` 
 - **Hashed one-time secrets.** Password-reset OTPs are stored as HMAC-SHA256 digests in a dedicated TTL collection, capped at five attempts, and consumed on use. Email-verification and invitation tokens are stored as SHA-256 digests; the raw value exists only in the email link. A database read therefore cannot reveal a usable code or link.
 - **Email verification is configurable.** It defaults to required in production and off in development so local flows stay quick. Whether verification is enforced is recorded per account via `emailVerified`, and demo/legacy accounts default to verified to avoid lockouts.
 - **Append-only audit log.** Authentication and administrative events are written to a separate `AuditLog` collection. Model-level `updateOne`, `deleteOne`, and related mutations are blocked by middleware; retention is managed at the database level by an operator, not by the API.
-- **Zero-downtime JWT rotation.** `verifyToken` accepts `JWT_SECRET_PREVIOUS` as a fallback, so the signing secret can be rolled without signing every user out. The old secret should be removed after one access-token lifetime.
+- **Zero-downtime JWT rotation.** `verifyToken` accepts `JWT_SECRET_PREVIOUS` as a fallback, so the signing secret can be rotated without signing every user out. Keep the previous secret for 30 minutes (two access-token lifetimes) before removing it.
 - **Demo isolation.** Demo accounts are flagged in the database and blocked by middleware. The demo database should still contain only fake data.
 
 ---
 
 ## Known limitations
 
-All v1.1 roadmap items are implemented. What remains is operational rather than code:
+All v1.1 roadmap items are implemented. Production SMTP delivery and zero-downtime JWT rotation were verified on 2026-12-09. What remains is operational rather than code:
 
-- **Production SMTP delivery is unverified.** The app sends verification, invitation, and reset email through Nodemailer. If `EMAIL_USER` / `EMAIL_PASS` are not configured in the deployment environment, production silently skips delivery (and logs server-side). Confirm the Vercel environment variables and send one real test message.
-- **JWT secret rotation is a dashboard operation.** The code supports `JWT_SECRET_PREVIOUS`, but changing the Vercel environment variable requires account access.
+- **Email delivery depends on a Gmail App Password.** Production uses Gmail SMTP (`smtp.gmail.com:465`) with `EMAIL_USER` and `EMAIL_PASS`. If the App Password is revoked or replaced, verification, invitation, and reset emails fail until the Vercel environment variable is updated and the project is redeployed. Registration still returns success when delivery fails, so watch runtime logs during an outage.
+- **JWT rotation is an operator task.** The code supports `JWT_SECRET_PREVIOUS`; rotating the Vercel environment variables requires account access. Keep the previous secret for 30 minutes, then remove it and redeploy.
 - **Audit retention is manual.** The collection is append-only by design; pruning old events is an operator task (database-level), not an API feature.
 - **CSRF relies on `SameSite=Strict`.** This is sufficient for the current same-origin cookie scope. A dedicated CSRF token would be needed if cookie paths or allowed origins are widened.
 - **The public demo is read-only.** Demo accounts intentionally cannot exercise email verification, invitations, or device revocation against production. Use a disposable local database for those flows.
