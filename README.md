@@ -24,7 +24,10 @@ Demo accounts cannot change passwords, edit profiles, or perform admin mutations
 ### Authentication
 - Registration with server-side password policy (8+ characters, upper, lower, number, symbol).
 - bcrypt hashing with cost factor 12.
-- JWT access tokens (24h) with a `tokenVersion` claim.
+- JWT access tokens (15m) with a `tokenVersion` claim.
+- Rotating refresh sessions: opaque 7-day tokens hashed at rest, delivered in an httpOnly `SameSite=Strict` cookie scoped to `/api/auth`.
+- Reuse detection with a short grace window for concurrent tabs; password resets, password changes, role changes, and suspensions revoke refresh sessions.
+- The access token is held in memory only; the refresh cookie restores the session after navigation.
 - Account lockout after 5 consecutive failed logins (15 minutes).
 - Login history with IP address, device, timestamp, and success/failure status.
 - OTP-based password recovery with a 10-minute expiry, single-use codes, and a 5-attempt limit.
@@ -83,14 +86,16 @@ Authentication-Project/
 ├── backend/
 │   ├── config/db.js              # MongoDB connection
 │   ├── controllers/
-│   │   ├── authController.js     # Register, login, OTP, profile, sessions
+│   │   ├── authController.js     # Register, login, refresh, logout, OTP, profile
 │   │   └── adminController.js    # Stats, user management, audit logs
 │   ├── middleware/
 │   │   ├── authMiddleware.js     # JWT + database-backed authorization
 │   │   ├── roleMiddleware.js     # RBAC role checks
 │   │   ├── demoMiddleware.js     # Read-only demo guard
 │   │   └── rateLimiter.js        # Per-instance rate limiting
-│   ├── models/User.js            # User schema and serialization rules
+│   ├── models/
+│   │   ├── User.js               # User schema and serialization rules
+│   │   └── RefreshToken.js       # Hashed refresh sessions with TTL index
 │   ├── routes/
 │   │   ├── authRoutes.js
 │   │   └── adminRoutes.js
@@ -102,6 +107,7 @@ Authentication-Project/
 │   ├── utils/
 │   │   ├── escapeHtml.js
 │   │   ├── passwordPolicy.js
+│   │   ├── refreshToken.js       # Cookie options and rotation helpers
 │   │   ├── sendEmail.js
 │   │   └── token.js
 │   ├── seed.js                   # Demo account provisioning
@@ -166,7 +172,8 @@ Optional settings:
 | :--- | :--- |
 | `CORS_ORIGINS` | Comma-separated extra allowed origins; same-origin by default |
 | `DEMO_READ_ONLY` | `true` (default) blocks mutations for demo accounts |
-| `JWT_EXPIRES_IN` | Access-token lifetime, default `24h` |
+| `JWT_EXPIRES_IN` | Access-token lifetime, default `15m` |
+| `REFRESH_TOKEN_DAYS` | Refresh-session lifetime in days, default `7` (max `30`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Override demo admin credentials |
 | `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` | Override demo user credentials |
 
@@ -249,6 +256,7 @@ Coverage focuses on:
 - JWT `tokenVersion` and database-backed roles
 - demoted/suspended users losing access
 - demo read-only enforcement
+- refresh-cookie rotation, replayed-token rejection, logout revocation
 - HTML escaping
 - JSON 404s and security headers
 
@@ -261,7 +269,9 @@ Coverage focuses on:
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/register` | Create a standard user account |
-| `POST` | `/login` | Authenticate and receive a JWT |
+| `POST` | `/login` | Authenticate; returns an access token and sets the refresh cookie |
+| `POST` | `/refresh` | Rotate the refresh cookie and mint a new access token |
+| `POST` | `/logout` | Revoke the refresh session and clear the cookie |
 | `POST` | `/forgot-password` | Request a 6-digit OTP (generic response) |
 | `POST` | `/verify-otp` | Verify an OTP |
 | `POST` | `/reset-password` | Reset the password with a valid OTP |
@@ -274,6 +284,8 @@ Coverage focuses on:
 | `PUT` | `/profile` | Update display name |
 | `POST` | `/change-password` | Change password and receive a fresh token |
 | `GET` | `/sessions` | Current session and recent login history |
+
+Both `/login` and `/refresh` set the `refreshToken` cookie. The dashboard keeps the returned access token in memory and silently refreshes it on a 401.
 
 ### Admin (`/api/admin`, role `admin`)
 
@@ -292,7 +304,7 @@ Demo accounts receive `403 demoReadOnly` on role, status, delete, profile-update
 
 ## Security decisions and trade-offs
 
-- **JWT in localStorage (current trade-off).** This avoids CSRF but exposes the token to XSS. Output is escaped on every renderer and the CSP blocks inline scripts, which reduces the risk. Moving to short-lived access tokens plus rotating refresh tokens in httpOnly cookies is the planned P1 improvement.
+- **Access tokens in memory, refresh tokens in httpOnly cookies.** The 15-minute access token is never persisted, so XSS cannot read a long-lived credential from `localStorage`. The 7-day refresh token is an opaque random value stored only as a SHA-256 hash and scoped to `/api/auth` with `HttpOnly`, `SameSite=Strict`, and `Secure` in production. Rotation plus reuse detection limits the value of a stolen cookie. The remaining trade-off is CSRF protection relies on `SameSite=Strict` plus same-origin CORS; a dedicated CSRF token would be the next step if the cookie scope ever widens.
 - **Database-backed authorization.** Each protected request performs an indexed `findById`. This is slightly more expensive than trusting the token, but it makes demotions and suspensions effective immediately.
 - **bcrypt cost 12.** Chosen to balance resistance to offline cracking with serverless CPU limits.
 - **In-memory rate limiting.** Works for a single instance but not across multiple Vercel lambdas. Distributed limiting with Upstash Redis is planned.
@@ -303,14 +315,13 @@ Demo accounts receive `403 demoReadOnly` on role, status, delete, profile-update
 
 ## Known limitations
 
-- Access tokens last 24 hours and there is no refresh-token rotation yet.
-- Logout clears the client token but does not revoke it server-side; `tokenVersion` revocation is used on password/session events.
-- Rate limiting is per instance, not distributed.
-- OTPs are stored in plaintext in the user document (short-lived, single-use).
 - The interactive `/docs` page is a hand-written console, not a generated OpenAPI/Swagger specification.
 - Admin provisioning is a seed script, not an invitation workflow.
 - Audit events are derived from login history; there is no separate immutable audit collection.
 - No email-verification step on registration.
+- Refresh-session management is per-token revocation, not a user-facing device list.
+- Rate limiting is per instance, not distributed.
+- OTPs are stored in plaintext in the user document (short-lived, single-use).
 
 These are tracked for v1.1 rather than hidden.
 

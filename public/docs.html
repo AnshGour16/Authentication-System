@@ -114,6 +114,44 @@
             </div>
         </article>
 
+        <!-- POST /api/auth/refresh -->
+        <article class="endpoint-card">
+            <div class="endpoint-summary" data-toggle-target="ep-card-refresh" role="button" tabindex="0" aria-expanded="false">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <span class="method-badge method-post">POST</span>
+                    <strong class="font-monospace small">/api/auth/refresh</strong>
+                    <span class="text-muted small">Rotate the httpOnly refresh cookie and mint a new access token</span>
+                </div>
+                <i class="bi bi-chevron-down text-muted"></i>
+            </div>
+            <div id="ep-card-refresh" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
+                <div class="text-muted small" style="margin-bottom: 10px;">No body required. The browser sends the <code>refreshToken</code> cookie automatically; this console runs on the same origin as the API.</div>
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/refresh" data-api-method="POST" data-api-output="res-output-refresh" data-api-protected="false">
+                    <i class="bi bi-play-fill"></i> Send Request
+                </button>
+                <pre id="res-output-refresh" class="code-console d-none" style="margin-top: 10px;"></pre>
+            </div>
+        </article>
+
+        <!-- POST /api/auth/logout -->
+        <article class="endpoint-card">
+            <div class="endpoint-summary" data-toggle-target="ep-card-logout" role="button" tabindex="0" aria-expanded="false">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <span class="method-badge method-post">POST</span>
+                    <strong class="font-monospace small">/api/auth/logout</strong>
+                    <span class="text-muted small">Revoke the refresh session and clear the cookie</span>
+                </div>
+                <i class="bi bi-chevron-down text-muted"></i>
+            </div>
+            <div id="ep-card-logout" class="d-none" style="padding: 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-2);">
+                <div class="text-muted small" style="margin-bottom: 10px;">Server-side revocation, not just a client-side token clear.</div>
+                <button type="button" class="btn-primary-sm" data-api-endpoint="/api/auth/logout" data-api-method="POST" data-api-output="res-output-logout" data-api-protected="false">
+                    <i class="bi bi-play-fill"></i> Send Request
+                </button>
+                <pre id="res-output-logout" class="code-console d-none" style="margin-top: 10px;"></pre>
+            </div>
+        </article>
+
         <!-- POST /api/auth/forgot-password -->
         <article class="endpoint-card">
             <div class="endpoint-summary" data-toggle-target="ep-card-forgot" role="button" tabindex="0" aria-expanded="false">

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const User = require("../models/User");
+const { revokeAllRefreshTokensForUser } = require("../utils/refreshToken");
 
 // Escape user-supplied text before building a RegExp. Without this, input
 // like ".*" or "(a+)+" becomes an expensive or unintended pattern.
@@ -143,6 +144,13 @@ const updateUserRole = async (req, res) => {
         }
         await user.save();
 
+        // Access tokens are rejected by tokenVersion, but refresh tokens are
+        // only checked when exchanged. Revoke them so a demoted/promoted user
+        // cannot silently mint a fresh access token with the old role.
+        if (roleChanged) {
+            await revokeAllRefreshTokensForUser(user._id);
+        }
+
         res.status(200).json({
             success: true,
             message: `User role updated to ${role}`,
@@ -210,6 +218,10 @@ const toggleUserStatus = async (req, res) => {
         }
         await user.save();
 
+        // Suspension and reactivation both bump tokenVersion. Refresh sessions
+        // must be revoked as well, or a suspended user could keep rotating.
+        await revokeAllRefreshTokensForUser(user._id);
+
         res.status(200).json({
             success: true,
             message: `User status changed to ${isActive ? "Active" : "Suspended"}`,
@@ -256,6 +268,9 @@ const deleteUser = async (req, res) => {
                 message: "User not found"
             });
         }
+
+        // Removing the account must also remove its refresh sessions.
+        await revokeAllRefreshTokensForUser(user._id);
 
         res.status(200).json({
             success: true,
