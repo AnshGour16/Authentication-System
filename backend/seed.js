@@ -115,13 +115,18 @@ async function seed() {
                 password: hashedPassword,
                 role: "admin",
                 isActive: true,
-                isDemo: true
+                isDemo: true,
+                emailVerified: true
             });
             console.log(`Demo admin account created: ${adminEmail}`);
         } else {
             let updated = false;
             if (existingAdmin.role !== "admin") {
                 existingAdmin.role = "admin";
+                updated = true;
+            }
+            if (existingAdmin.emailVerified !== true) {
+                existingAdmin.emailVerified = true;
                 updated = true;
             }
             if (existingAdmin.isActive === false) {
@@ -153,13 +158,18 @@ async function seed() {
                 password: hashedPassword,
                 role: "user",
                 isActive: true,
-                isDemo: true
+                isDemo: true,
+                emailVerified: true
             });
             console.log(`Demo user account created: ${userEmail}`);
         } else {
             let updated = false;
             if (existingUser.isActive === false) {
                 existingUser.isActive = true;
+                updated = true;
+            }
+            if (existingUser.emailVerified !== true) {
+                existingUser.emailVerified = true;
                 updated = true;
             }
             if (!existingUser.isDemo) {
@@ -210,6 +220,7 @@ async function seed() {
                     role: "user",
                     isActive: entry.isActive,
                     isDemo: true,
+                    emailVerified: true,
                     lastLogin,
                     lastLoginIp: entry.ip,
                     lastLoginDevice: entry.device,
@@ -222,6 +233,7 @@ async function seed() {
                 existing.name = entry.name;
                 existing.isDemo = true;
                 existing.isActive = entry.isActive;
+                existing.emailVerified = true;
                 existing.lastLogin = lastLogin;
                 existing.lastLoginIp = entry.ip;
                 existing.lastLoginDevice = entry.device;

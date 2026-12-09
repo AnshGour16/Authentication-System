@@ -58,6 +58,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!result.ok) {
+            // The password was correct but the address is not verified yet.
+            if (result.data.code === 'EMAIL_NOT_VERIFIED') {
+                window.ui.showToast(result.data.message, 'warning');
+                const target = result.data.email
+                    ? `/verify-email?email=${encodeURIComponent(result.data.email)}`
+                    : '/verify-email';
+                setTimeout(() => {
+                    window.location.href = target;
+                }, 900);
+                return;
+            }
+
             const attemptsLeft = result.data.attemptsRemaining;
             let errorMsg = result.data.message || 'Authentication failed';
             if (attemptsLeft !== undefined && attemptsLeft > 0) {

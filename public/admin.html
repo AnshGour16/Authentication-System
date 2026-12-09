@@ -61,8 +61,8 @@
         </div>
 
 
-        <!-- 5 KPI Metrics Row -->
-        <div class="kpi-row" style="grid-template-columns: repeat(5, 1fr);">
+        <!-- 6 KPI Metrics Row -->
+        <div class="kpi-row" style="grid-template-columns: repeat(6, 1fr);">
             <div class="kpi-tile">
                 <div class="kpi-tile-header">
                     <span class="kpi-tile-label">Total Directory</span>
@@ -102,6 +102,14 @@
                 </div>
                 <div class="kpi-tile-val text-danger" id="stat-locked-users">0</div>
             </div>
+
+            <div class="kpi-tile">
+                <div class="kpi-tile-header">
+                    <span class="kpi-tile-label">Pending Invites</span>
+                    <i class="bi bi-envelope-plus text-info"></i>
+                </div>
+                <div class="kpi-tile-val" id="stat-pending-invitations">0</div>
+            </div>
         </div>
 
         <!-- User Directory Table Card -->
@@ -140,14 +148,68 @@
             </div>
         </section>
 
+        <!-- Administrator Invitations Card -->
+        <section class="surface-card">
+            <div class="surface-card-header">
+                <div>
+                    <h2 class="surface-title"><i class="bi bi-envelope-plus text-primary"></i> Administrator Invitations</h2>
+                    <p class="surface-desc">Invite a new operator by email. Links expire after 7 days and can be revoked.</p>
+                </div>
+                <span class="status-chip status-chip-success">INVITE-ONLY PROVISIONING</span>
+            </div>
+
+            <div id="invitation-form-wrapper" style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 18px;">
+                <form id="invitation-form" novalidate style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; flex: 1;">
+                    <div class="form-group" style="flex: 1; min-width: 240px; margin-bottom: 0;">
+                        <label class="form-label" for="invite-email-input">Recipient Email</label>
+                        <div class="input-container">
+                            <i class="bi bi-envelope input-icon"></i>
+                            <input type="email" id="invite-email-input" class="form-input" placeholder="new.admin@example.com" required autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="form-group" style="width: 190px; margin-bottom: 0;">
+                        <label class="form-label" for="invite-role-input">Role</label>
+                        <select id="invite-role-input" class="form-input">
+                            <option value="admin" selected>Administrator</option>
+                            <option value="user">Standard user</option>
+                        </select>
+                    </div>
+                    <button type="submit" id="btn-send-invitation" class="btn-primary-sm" style="height: 42px;">
+                        <i class="bi bi-send"></i> Send Invitation
+                    </button>
+                </form>
+            </div>
+
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Recipient</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th>Invited By</th>
+                            <th>Expires</th>
+                            <th>Created</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="invitations-table-body">
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-4">Fetching invitations...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <!-- System Audit Trail Card -->
         <section class="surface-card">
             <div class="surface-card-header">
                 <div>
                     <h2 class="surface-title"><i class="bi bi-journal-text text-primary"></i> Global Security Audit Trail</h2>
-                    <p class="surface-desc">Real-time log of security events across all client sessions</p>
+                    <p class="surface-desc">Append-only log of authentication and administrative events</p>
                 </div>
-                <span class="status-chip status-chip-success">AUDIT LOGGING ACTIVE</span>
+                <span class="status-chip status-chip-success">IMMUTABLE LEDGER</span>
             </div>
 
             <div class="table-responsive">
@@ -155,7 +217,8 @@
                     <thead>
                         <tr>
                             <th>Event Timestamp</th>
-                            <th>User Name</th>
+                            <th>Event</th>
+                            <th>Actor</th>
                             <th>Email Address</th>
                             <th>Role</th>
                             <th>Source IP</th>
@@ -165,7 +228,7 @@
                     </thead>
                     <tbody id="audit-table-body">
                         <tr>
-                            <td colspan="7" class="text-center text-muted py-4">Fetching audit stream...</td>
+                            <td colspan="8" class="text-center text-muted py-4">Fetching audit stream...</td>
                         </tr>
                     </tbody>
                 </table>

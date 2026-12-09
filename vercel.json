@@ -35,6 +35,14 @@
       "destination": "/forgot-password.html"
     },
     {
+      "source": "/verify-email",
+      "destination": "/verify-email.html"
+    },
+    {
+      "source": "/accept-invite",
+      "destination": "/accept-invite.html"
+    },
+    {
       "source": "/dashboard",
       "destination": "/dashboard.html"
     },
@@ -45,6 +53,10 @@
     {
       "source": "/docs",
       "destination": "/docs.html"
+    },
+    {
+      "source": "/api-docs",
+      "destination": "/swagger.html"
     }
   ]
 }

@@ -19,6 +19,12 @@ jest.mock("../../models/RefreshToken", () => ({
     updateMany: jest.fn()
 }));
 
+// Audit writes are fire-and-forget from the controller's perspective. Mocking
+// them keeps unit tests from buffering against a database that is not open.
+jest.mock("../../utils/auditLog", () => ({
+    recordAuditEvent: jest.fn().mockResolvedValue(undefined)
+}));
+
 const bcrypt = require("bcrypt");
 const User = require("../../models/User");
 const RefreshToken = require("../../models/RefreshToken");
@@ -277,6 +283,39 @@ describe("Login hardening", () => {
                 tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/)
             })
         );
+    });
+
+    it("blocks an unverified account when verification is enforced", async () => {
+        const previous = process.env.EMAIL_VERIFICATION_REQUIRED;
+        process.env.EMAIL_VERIFICATION_REQUIRED = "true";
+
+        try {
+            User.findOne.mockReturnValue({
+                select: jest.fn().mockResolvedValue(buildUser({ emailVerified: false }))
+            });
+
+            const res = mockRes();
+            await login({
+                body: { email: "user@example.com", password: "StrongPass1!" },
+                headers: { "user-agent": "jest" },
+                ip: "203.0.113.9"
+            }, res);
+
+            expect(res.status).toHaveBeenCalledWith(403);
+            expect(res.json).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    code: "EMAIL_NOT_VERIFIED",
+                    email: "user@example.com"
+                })
+            );
+            expect(res.cookie).not.toHaveBeenCalled();
+        } finally {
+            if (previous === undefined) {
+                delete process.env.EMAIL_VERIFICATION_REQUIRED;
+            } else {
+                process.env.EMAIL_VERIFICATION_REQUIRED = previous;
+            }
+        }
     });
 
     it("does not leak internal errors in the response", async () => {

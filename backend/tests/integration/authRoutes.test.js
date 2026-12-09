@@ -1,7 +1,19 @@
 const request = require("supertest");
 const mongoose = require("mongoose");
+
+// Integration tests must never send real email. The mock also gives the suite
+// access to the one-time code that would otherwise only exist in the message.
+jest.mock("../../utils/sendEmail", () => jest.fn().mockResolvedValue({ success: true, mode: "test" }));
+
 const app = require("../../server");
+const sendEmail = require("../../utils/sendEmail");
 const User = require("../../models/User");
+const OtpToken = require("../../models/OtpToken");
+const RefreshToken = require("../../models/RefreshToken");
+const AuditLog = require("../../models/AuditLog");
+const EmailVerificationToken = require("../../models/EmailVerificationToken");
+const Invitation = require("../../models/Invitation");
+const { hashOtp } = require("../../utils/otp");
 
 /**
  * These tests require a disposable MongoDB database.
@@ -24,9 +36,46 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
         email: `test_tdd_${timestamp}@example.com`,
         password: "InitialPassword123!"
     };
+    const refreshUser = {
+        name: "Refresh Runner",
+        email: `refresh_${timestamp}@example.com`,
+        password: "RefreshPass123!"
+    };
     const newPassword = "NewUpdatedPassword456!";
     let authToken = "";
     let generatedOtp = "";
+
+    const latestOtpFromEmail = () => {
+        for (let i = sendEmail.mock.calls.length - 1; i >= 0; i -= 1) {
+            const message = sendEmail.mock.calls[i][0] || {};
+            if (String(message.subject || "").includes("Password Reset")) {
+                const match = String(message.text || "").match(/(\d{6})/);
+                if (match) return match[1];
+            }
+        }
+        return "";
+    };
+
+    const cleanupTestData = async () => {
+        const users = await User.find({
+            email: { $in: [testUser.email, refreshUser.email] }
+        }).select("_id").lean();
+        const userIds = users.map((entry) => entry._id);
+
+        await Promise.all([
+            OtpToken.deleteMany({ user: { $in: userIds } }),
+            RefreshToken.deleteMany({ user: { $in: userIds } }),
+            EmailVerificationToken.deleteMany({ user: { $in: userIds } }),
+            Invitation.deleteMany({ invitedBy: { $in: userIds } }),
+            // The model blocks delete middleware by design, so cleanup uses the
+            // underlying collection for this disposable test database only.
+            AuditLog.collection.deleteMany({
+                $or: [{ actor: { $in: userIds } }, { target: { $in: userIds } }]
+            })
+        ]);
+
+        await User.deleteMany({ email: { $in: [testUser.email, refreshUser.email] } });
+    };
 
     beforeAll(async () => {
         if (mongoose.connection.readyState !== 1) {
@@ -39,11 +88,12 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
                 runtimeAdapters: { os: require("os") }
             });
         }
-        await User.deleteMany({ email: testUser.email });
+        await cleanupTestData();
+        sendEmail.mockClear();
     }, 30000);
 
     afterAll(async () => {
-        await User.deleteMany({ email: testUser.email });
+        await cleanupTestData();
         await mongoose.connection.close();
     }, 20000);
 
@@ -97,10 +147,14 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(res.statusCode).toBe(201);
             expect(res.body.success).toBe(true);
             expect(res.body.role).toBe("user");
+            // Verification defaults to off outside production unless forced.
+            expect(res.body.verificationRequired).toBe(false);
+            expect(res.body.emailVerified).toBe(true);
 
             const dbUser = await User.findOne({ email: testUser.email });
             expect(dbUser).not.toBeNull();
             expect(dbUser.role).toBe("user");
+            expect(dbUser.emailVerified).toBe(true);
         });
 
         it("returns 409 if the email is already registered", async () => {
@@ -187,18 +241,30 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(res.body.devOtp).toBeUndefined();
         });
 
-        it("generates a crypto-backed 6-digit OTP with a 10-minute expiry", async () => {
+        it("stores only a hashed OTP with a 10-minute expiry", async () => {
             const res = await request(app)
                 .post("/api/auth/forgot-password")
                 .send({ email: testUser.email });
 
             expect(res.statusCode).toBe(200);
 
-            const dbUser = await User.findOne({ email: testUser.email }).select("+otp +otpExpiresAt");
-            expect(dbUser.otp).toMatch(/^\d{6}$/);
-            expect(new Date(dbUser.otpExpiresAt).getTime()).toBeGreaterThan(Date.now());
+            generatedOtp = latestOtpFromEmail();
+            expect(generatedOtp).toMatch(/^\d{6}$/);
 
-            generatedOtp = dbUser.otp;
+            const dbUser = await User.findOne({ email: testUser.email });
+            const otpRecord = await OtpToken.findOne({
+                user: dbUser._id,
+                consumedAt: null
+            }).sort({ createdAt: -1 });
+
+            expect(otpRecord).not.toBeNull();
+            expect(otpRecord.tokenHash).toBe(hashOtp(dbUser._id, generatedOtp));
+            expect(otpRecord.tokenHash).not.toBe(generatedOtp);
+            expect(new Date(otpRecord.expiresAt).getTime()).toBeGreaterThan(Date.now());
+
+            // The user document no longer carries any OTP fields.
+            expect(dbUser.otp).toBeUndefined();
+            expect(dbUser.otpExpiresAt).toBeUndefined();
         });
 
         it("rejects an incorrect OTP", async () => {
@@ -228,7 +294,7 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(res.body.success).toBe(false);
         });
 
-        it("resets the password, clears the OTP, and bumps tokenVersion", async () => {
+        it("resets the password, consumes the OTP, and bumps tokenVersion", async () => {
             const before = await User.findOne({ email: testUser.email });
 
             const res = await request(app)
@@ -238,10 +304,14 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(res.statusCode).toBe(200);
             expect(res.body.message).toContain("Password reset successfully");
 
-            const dbUser = await User.findOne({ email: testUser.email }).select("+otp +otpExpiresAt");
-            expect(dbUser.otp).toBeNull();
-            expect(dbUser.otpExpiresAt).toBeNull();
+            const dbUser = await User.findOne({ email: testUser.email });
             expect(dbUser.tokenVersion).toBe((before.tokenVersion || 0) + 1);
+
+            const consumed = await OtpToken.findOne({
+                user: dbUser._id
+            }).sort({ createdAt: -1 });
+            expect(consumed).not.toBeNull();
+            expect(consumed.consumedAt).toBeInstanceOf(Date);
 
             const oldLogin = await request(app)
                 .post("/api/auth/login")
@@ -318,9 +388,8 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
                 .post("/api/auth/forgot-password")
                 .send({ email: testUser.email });
 
-            const userWithOtp = await User.findOne({ email: testUser.email }).select("+otp +otpExpiresAt");
-            const validOtp = userWithOtp.otp;
-            expect(validOtp).toBeDefined();
+            const validOtp = latestOtpFromEmail();
+            expect(validOtp).toMatch(/^\d{6}$/);
 
             for (let i = 0; i < 4; i++) {
                 const failRes = await request(app)
@@ -336,8 +405,11 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
             expect(lockoutRes.statusCode).toBe(400);
             expect(lockoutRes.body.message).toContain("Too many failed attempts");
 
-            const lockedUser = await User.findOne({ email: testUser.email }).select("+otp +otpExpiresAt");
-            expect(lockedUser.otp).toBeNull();
+            const dbUser = await User.findOne({ email: testUser.email });
+            const lockedRecord = await OtpToken.findOne({
+                user: dbUser._id
+            }).sort({ createdAt: -1 });
+            expect(lockedRecord.consumedAt).toBeInstanceOf(Date);
 
             const postLockRes = await request(app)
                 .post("/api/auth/verify-otp")
@@ -348,11 +420,6 @@ const runIntegration = process.env.RUN_INTEGRATION_TESTS === "true" && Boolean(t
     });
 
     describe("6. Refresh sessions and logout", () => {
-        const refreshUser = {
-            name: "Refresh Runner",
-            email: `refresh_${timestamp}@example.com`,
-            password: "RefreshPass123!"
-        };
         const agent = request.agent(app);
         let firstCookie = "";
         let latestCookie = "";

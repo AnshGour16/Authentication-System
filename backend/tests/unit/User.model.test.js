@@ -17,8 +17,8 @@ describe("Unit Test: User Model Schema Validation", () => {
 
         expect(error).toBeNull();
         expect(user.email).toBe("john.doe@example.com"); // Auto lowercased
-        expect(user.otp).toBeNull();
-        expect(user.otpExpiresAt).toBeNull();
+        // Legacy and demo accounts stay usable when verification is enforced.
+        expect(user.emailVerified).toBe(true);
     });
 
     it("should fail validation if name is missing", async () => {
@@ -110,19 +110,16 @@ describe("Unit Test: User Model Schema Validation", () => {
         expect(user.isDemo).toBe(false);
     });
 
-    it("should strip sensitive fields from toJSON output", () => {
+    it("should strip the password from toJSON output", () => {
         const user = new User({
             name: "Test User",
             email: "test@example.com",
-            password: "password123",
-            otp: "123456"
+            password: "password123"
         });
 
         const json = user.toJSON();
         expect(json.password).toBeUndefined();
-        expect(json.otp).toBeUndefined();
-        expect(json.otpExpiresAt).toBeUndefined();
-        expect(json.otpAttempts).toBeUndefined();
         expect(json.email).toBe("test@example.com");
+        expect(json.emailVerified).toBe(true);
     });
 });

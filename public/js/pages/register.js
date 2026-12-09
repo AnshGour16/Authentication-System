@@ -95,9 +95,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        window.ui.showToast('Account created successfully. Redirecting to Sign In...', 'success');
+        const verificationRequired = Boolean(result.data.verificationRequired);
+        window.ui.showToast(
+            result.data.message || 'Account created successfully.',
+            'success'
+        );
 
         setTimeout(() => {
+            if (result.data.devVerificationUrl) {
+                window.location.href = result.data.devVerificationUrl;
+                return;
+            }
+
+            if (verificationRequired) {
+                window.location.href = `verify-email?email=${encodeURIComponent(email)}`;
+                return;
+            }
+
             window.location.href = 'login.html';
         }, 1200);
     });

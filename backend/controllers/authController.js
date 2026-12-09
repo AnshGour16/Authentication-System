@@ -1,12 +1,21 @@
-const crypto = require("crypto");
 const mongoose = require("mongoose");
 const User = require("../models/User");
 const RefreshToken = require("../models/RefreshToken");
+const Invitation = require("../models/Invitation");
 const bcrypt = require("bcrypt");
 const sendEmail = require("../utils/sendEmail");
 const { signToken } = require("../utils/token");
 const { validatePassword } = require("../utils/passwordPolicy");
 const escapeHtml = require("../utils/escapeHtml");
+const { issueOtp, verifyOtpCode } = require("../utils/otp");
+const {
+    isEmailVerificationRequired,
+    issueEmailVerificationToken,
+    consumeEmailVerificationToken,
+    buildEmailVerificationUrl
+} = require("../utils/emailVerification");
+const { hashInvitationToken } = require("../utils/invitation");
+const { recordAuditEvent } = require("../utils/auditLog");
 const {
     COOKIE_NAME,
     generateRefreshToken,
@@ -16,7 +25,10 @@ const {
     getClearRefreshCookieOptions,
     issueRefreshToken,
     revokeRefreshToken,
-    revokeAllRefreshTokensForUser
+    revokeAllRefreshTokensForUser,
+    revokeOtherRefreshTokensForUser,
+    revokeRefreshTokenById,
+    listActiveRefreshTokensForUser
 } = require("../utils/refreshToken");
 
 const BCRYPT_ROUNDS = 12;
@@ -29,8 +41,53 @@ const serializeUser = (user) => ({
     role: user.role || "user",
     isActive: user.isActive !== false,
     isDemo: Boolean(user.isDemo),
+    emailVerified: user.emailVerified !== false,
     lastLogin: user.lastLogin
 });
+
+const emailShell = (title, bodyHtml) => `
+    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
+        <h2 style="color: #4f46e5; text-align: center; margin: 0 0 20px;">${title}</h2>
+        ${bodyHtml}
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+        <p style="text-align: center; font-size: 12px; color: #94a3b8; margin: 0;">Authentication System</p>
+    </div>
+`;
+
+/**
+ * Sends a verification link and returns the raw token so development
+ * environments without SMTP can surface it. The token is only ever persisted
+ * as a SHA-256 hash.
+ */
+const sendVerificationEmail = async (req, user) => {
+    const rawToken = await issueEmailVerificationToken(user);
+    const verificationUrl = buildEmailVerificationUrl(req, rawToken);
+
+    const html = emailShell(
+        "Verify Your Email Address",
+        `<p>Hello <strong>${escapeHtml(user.name)}</strong>,</p>
+         <p>Confirm this address to finish setting up your account. The link is valid for <strong>24 hours</strong>.</p>
+         <p style="text-align: center; margin: 28px 0;">
+             <a href="${escapeHtml(verificationUrl)}" style="display: inline-block; background: #4f46e5; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold;">Verify Email Address</a>
+         </p>
+         <p style="color: #64748b; font-size: 14px;">If the button does not work, copy this link into your browser:</p>
+         <p style="word-break: break-all; font-size: 13px; color: #4f46e5;">${escapeHtml(verificationUrl)}</p>
+         <p style="color: #64748b; font-size: 14px;">If you did not create this account, you can ignore this email.</p>`
+    );
+
+    await sendEmail({
+        to: user.email,
+        subject: "Verify your email address",
+        text: `Verify your email address: ${verificationUrl}`,
+        html
+    });
+
+    return verificationUrl;
+};
+
+const isDevelopmentWithoutSmtp = () =>
+    process.env.NODE_ENV !== "production" &&
+    (!process.env.EMAIL_USER || !process.env.EMAIL_PASS);
 
 // 1. REGISTER USER
 const register = async (req, res) => {
@@ -118,21 +175,55 @@ const register = async (req, res) => {
         // Public registration can NEVER choose a role. Admins are provisioned
         // separately (seed script / invite flow / trusted back office).
         const role = "user";
+        const verificationRequired = isEmailVerificationRequired();
 
-        // Save new user in MongoDB
+        // Save new user in MongoDB. When verification is enabled, the account
+        // starts unverified and login is refused until the link is used.
         const newUser = await User.create({
             name: trimmedName,
             email: normalizedEmail,
             password: hashedPassword,
-            role
+            role,
+            emailVerified: !verificationRequired
         });
 
-        res.status(201).json({
-            success: true,
-            message: "User registered successfully",
-            userId: newUser._id,
-            role: newUser.role
+        let devVerificationUrl;
+        if (verificationRequired) {
+            try {
+                const verificationUrl = await sendVerificationEmail(req, newUser);
+                if (isDevelopmentWithoutSmtp()) {
+                    devVerificationUrl = verificationUrl;
+                }
+            } catch (emailError) {
+                // The account exists and the user can request another link, so
+                // do not fail registration because SMTP is temporarily down.
+                console.error("Verification Email Delivery Error:", emailError.message || emailError);
+            }
+        }
+
+        await recordAuditEvent({
+            req,
+            event: "auth.registered",
+            actor: newUser,
+            metadata: { verificationRequired }
         });
+
+        const response = {
+            success: true,
+            message: verificationRequired
+                ? "Account created. Check your email to verify your address before signing in."
+                : "User registered successfully",
+            userId: newUser._id,
+            role: newUser.role,
+            emailVerified: newUser.emailVerified !== false,
+            verificationRequired
+        };
+
+        if (devVerificationUrl) {
+            response.devVerificationUrl = devVerificationUrl;
+        }
+
+        res.status(201).json(response);
 
     } catch (error) {
         console.error("Register Error:", error);
@@ -243,10 +334,36 @@ const login = async (req, res) => {
 
             await user.save();
 
+            await recordAuditEvent({
+                req,
+                event: "auth.login_failed",
+                status: "failure",
+                target: user,
+                metadata: { reason: user.lockUntil ? "locked" : "bad_password" }
+            });
+
             return res.status(401).json({
                 success: false,
                 message,
                 attemptsRemaining: user.lockUntil ? 0 : Math.max(0, 5 - user.loginAttempts)
+            });
+        }
+
+        // Verification is checked only after the password matches so an
+        // attacker cannot probe which addresses exist or are unverified.
+        if (isEmailVerificationRequired() && user.emailVerified === false) {
+            await recordAuditEvent({
+                req,
+                event: "auth.login_blocked_unverified",
+                status: "denied",
+                target: user
+            });
+
+            return res.status(403).json({
+                success: false,
+                code: "EMAIL_NOT_VERIFIED",
+                email: user.email,
+                message: "Please verify your email address before signing in."
             });
         }
 
@@ -273,6 +390,12 @@ const login = async (req, res) => {
         const refreshToken = await issueRefreshToken(user, req);
 
         res.cookie(COOKIE_NAME, refreshToken, getRefreshCookieOptions());
+
+        await recordAuditEvent({
+            req,
+            event: "auth.login",
+            actor: user
+        });
 
         res.status(200).json({
             success: true,
@@ -320,15 +443,34 @@ const refreshSession = async (req, res) => {
         // then revoke every token for that user. During the grace window the
         // winning request's Set-Cookie is authoritative for the shared jar, so
         // this response must not clear it.
+        //
+        // A token that was revoked explicitly (logout, device management,
+        // password change, suspension) has no replacedByTokenHash. Presenting
+        // it is expected noise, not theft, so reject it without touching the
+        // user's other healthy sessions.
         if (record.revokedAt) {
-            const age = Date.now() - new Date(record.revokedAt).getTime();
-            if (!record.replacedByTokenHash || age > ROTATION_GRACE_MS) {
-                await revokeAllRefreshTokensForUser(record.user);
+            if (record.replacedByTokenHash) {
+                const age = Date.now() - new Date(record.revokedAt).getTime();
+                if (age > ROTATION_GRACE_MS) {
+                    await revokeAllRefreshTokensForUser(record.user);
+                    clearCookie();
+                    await recordAuditEvent({
+                        req,
+                        event: "auth.refresh_reuse_detected",
+                        status: "denied",
+                        target: record.user,
+                        isDemo: false
+                    });
+                }
+            } else {
                 clearCookie();
             }
+
             return res.status(401).json({
                 success: false,
-                message: "Refresh session has already been used. Please sign in again."
+                message: record.replacedByTokenHash
+                    ? "Refresh session has already been used. Please sign in again."
+                    : "Refresh session has been revoked. Please sign in again."
             });
         }
 
@@ -370,7 +512,7 @@ const refreshSession = async (req, res) => {
         const claimed = await RefreshToken.findOneAndUpdate(
             { _id: record._id, revokedAt: null },
             { $set: { revokedAt: new Date(), replacedByTokenHash: newTokenHash } },
-            { new: true }
+            { returnDocument: "after" }
         );
 
         if (!claimed) {
@@ -383,11 +525,16 @@ const refreshSession = async (req, res) => {
             });
         }
 
+        const now = new Date();
         await RefreshToken.create({
             user: user._id,
             tokenHash: newTokenHash,
             tokenVersion: user.tokenVersion || 0,
-            expiresAt: new Date(Date.now() + getRefreshTokenTtlMs()),
+            // Keep the device-list identity stable across rotations.
+            sessionId: record.sessionId || `legacy-${record._id}`,
+            sessionStartedAt: record.sessionStartedAt || record.createdAt || now,
+            lastUsedAt: now,
+            expiresAt: new Date(now.getTime() + getRefreshTokenTtlMs()),
             createdByIp: req.ip || null,
             userAgent: req.headers["user-agent"]
                 ? String(req.headers["user-agent"]).substring(0, 80)
@@ -469,35 +616,19 @@ const forgotPassword = async (req, res) => {
             return res.status(200).json(genericResponse);
         }
 
-        // Generate 6-digit secure OTP (crypto.randomInt is CSPRNG-backed).
-        const otp = crypto.randomInt(100000, 1000000).toString();
+        // Six-digit CSPRNG code. Only an HMAC digest is stored, in a dedicated
+        // collection with a TTL index; the user document never holds a code.
+        const otp = await issueOtp(user, req);
 
-        // Set expiry time (10 minutes from now)
-        const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-        // Save OTP & expiry in MongoDB and reset attempts
-        user.otp = otp;
-        user.otpExpiresAt = otpExpiresAt;
-        user.otpAttempts = 0;
-        await user.save();
-
-        // Send Email with OTP. user.name is attacker-controlled text, so escape
-        // it before embedding in HTML.
-        const emailHtml = `
-            <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff;">
-                <h2 style="color: #4f46e5; text-align: center; margin-bottom: 20px;">Password Reset Request</h2>
-                <p>Hello <strong>${escapeHtml(user.name)}</strong>,</p>
-                <p>You requested a one-time password (OTP) to reset your password. Use the code below to proceed:</p>
-                <div style="text-align: center; margin: 30px 0;">
-                    <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1e1b4b; background: #e0e7ff; padding: 12px 24px; border-radius: 8px;">
-                        ${otp}
-                    </span>
-                </div>
-                <p style="color: #64748b; font-size: 14px;">This OTP is valid for <strong>10 minutes</strong>. If you did not request this, please ignore this email.</p>
-                <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
-                <p style="text-align: center; font-size: 12px; color: #94a3b8;">Authentication System</p>
-            </div>
-        `;
+        const emailHtml = emailShell(
+            "Password Reset Request",
+            `<p>Hello <strong>${escapeHtml(user.name)}</strong>,</p>
+             <p>You requested a one-time password (OTP) to reset your password. Use the code below to proceed:</p>
+             <div style="text-align: center; margin: 30px 0;">
+                 <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1e1b4b; background: #e0e7ff; padding: 12px 24px; border-radius: 8px;">${otp}</span>
+             </div>
+             <p style="color: #64748b; font-size: 14px;">This OTP is valid for <strong>10 minutes</strong>. If you did not request this, please ignore this email.</p>`
+        );
 
         // Await email delivery so serverless lambda (Vercel) does not terminate prematurely
         try {
@@ -516,13 +647,19 @@ const forgotPassword = async (req, res) => {
             }
         }
 
+        await recordAuditEvent({
+            req,
+            event: "auth.password_reset_requested",
+            actor: user
+        });
+
         const response = {
             success: genericResponse.success,
             message: genericResponse.message
         };
 
         // Convenience only for local development with no SMTP configured.
-        if (process.env.NODE_ENV !== "production" && (!process.env.EMAIL_USER || !process.env.EMAIL_PASS)) {
+        if (isDevelopmentWithoutSmtp()) {
             response.devOtp = otp;
         }
 
@@ -537,7 +674,29 @@ const forgotPassword = async (req, res) => {
     }
 };
 
-// 4. VERIFY OTP
+const otpFailureResponse = (res, result) => {
+    if (result.reason === "expired") {
+        return res.status(400).json({
+            success: false,
+            message: "OTP has expired. Please request a new one."
+        });
+    }
+
+    if (result.reason === "too_many") {
+        return res.status(400).json({
+            success: false,
+            message: "Too many failed attempts. This OTP has been invalidated. Please request a new one."
+        });
+    }
+
+    return res.status(400).json({
+        success: false,
+        message: "Invalid OTP code",
+        attemptsRemaining: result.attemptsRemaining
+    });
+};
+
+// 6. VERIFY OTP
 const verifyOtp = async (req, res) => {
     try {
         const { email, otp } = req.body;
@@ -565,8 +724,7 @@ const verifyOtp = async (req, res) => {
         }
 
         const normalizedEmail = email.toLowerCase().trim();
-        // otp and otpExpiresAt are select:false so they never leak by default.
-        const user = await User.findOne({ email: normalizedEmail }).select("+otp +otpExpiresAt");
+        const user = await User.findOne({ email: normalizedEmail });
 
         if (!user) {
             return res.status(404).json({
@@ -575,33 +733,9 @@ const verifyOtp = async (req, res) => {
             });
         }
 
-        // Check expiry before comparing the code so expired codes are useless
-        // even if they happen to match.
-        if (!user.otp || !user.otpExpiresAt || new Date(user.otpExpiresAt) < new Date()) {
-            return res.status(400).json({
-                success: false,
-                message: "OTP has expired. Please request a new one."
-            });
-        }
-
-        // Check if OTP matches
-        if (user.otp !== cleanOtp) {
-            user.otpAttempts = (user.otpAttempts || 0) + 1;
-            if (user.otpAttempts >= 5) {
-                user.otp = null;
-                user.otpExpiresAt = null;
-                user.otpAttempts = 0;
-                await user.save();
-                return res.status(400).json({
-                    success: false,
-                    message: "Too many failed attempts. This OTP has been invalidated. Please request a new one."
-                });
-            }
-            await user.save();
-            return res.status(400).json({
-                success: false,
-                message: "Invalid OTP code"
-            });
+        const result = await verifyOtpCode(user, cleanOtp, { consume: false });
+        if (!result.ok) {
+            return otpFailureResponse(res, result);
         }
 
         res.status(200).json({
@@ -618,7 +752,7 @@ const verifyOtp = async (req, res) => {
     }
 };
 
-// 5. RESET PASSWORD
+// 7. RESET PASSWORD
 const resetPassword = async (req, res) => {
     try {
         const { email, otp, newPassword } = req.body;
@@ -654,7 +788,7 @@ const resetPassword = async (req, res) => {
         }
 
         const normalizedEmail = email.toLowerCase().trim();
-        const user = await User.findOne({ email: normalizedEmail }).select("+otp +otpExpiresAt");
+        const user = await User.findOne({ email: normalizedEmail });
 
         if (!user) {
             return res.status(404).json({
@@ -664,8 +798,7 @@ const resetPassword = async (req, res) => {
         }
 
         // Demo accounts are read-only. forgotPassword never issues them an
-        // OTP, but refuse outright in case one is still stored from a previous
-        // deployment.
+        // OTP, but refuse outright in case one is live from a previous flow.
         if (user.isDemo && process.env.DEMO_READ_ONLY !== "false") {
             return res.status(403).json({
                 success: false,
@@ -673,32 +806,9 @@ const resetPassword = async (req, res) => {
             });
         }
 
-        // Validate expiry before comparing the code.
-        if (!user.otp || !user.otpExpiresAt || new Date(user.otpExpiresAt) < new Date()) {
-            return res.status(400).json({
-                success: false,
-                message: "OTP has expired. Please request a new one."
-            });
-        }
-
-        // Validate OTP
-        if (user.otp !== cleanOtp) {
-            user.otpAttempts = (user.otpAttempts || 0) + 1;
-            if (user.otpAttempts >= 5) {
-                user.otp = null;
-                user.otpExpiresAt = null;
-                user.otpAttempts = 0;
-                await user.save();
-                return res.status(400).json({
-                    success: false,
-                    message: "Too many failed attempts. This OTP has been invalidated. Please request a new one."
-                });
-            }
-            await user.save();
-            return res.status(400).json({
-                success: false,
-                message: "Invalid OTP code"
-            });
+        const result = await verifyOtpCode(user, cleanOtp, { consume: true });
+        if (!result.ok) {
+            return otpFailureResponse(res, result);
         }
 
         // Hash new password. Increment tokenVersion so every existing session
@@ -706,15 +816,18 @@ const resetPassword = async (req, res) => {
         const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
 
         user.password = hashedPassword;
-        user.otp = null;
-        user.otpExpiresAt = null;
-        user.otpAttempts = 0;
         user.tokenVersion = (user.tokenVersion || 0) + 1;
         await user.save();
 
         // A reset signs out every device, including any stolen refresh token.
         await revokeAllRefreshTokensForUser(user._id);
         res.clearCookie(COOKIE_NAME, getClearRefreshCookieOptions());
+
+        await recordAuditEvent({
+            req,
+            event: "auth.password_reset_completed",
+            actor: user
+        });
 
         res.status(200).json({
             success: true,
@@ -730,7 +843,310 @@ const resetPassword = async (req, res) => {
     }
 };
 
-// 6. GET USER PROFILE (PROTECTED ROUTE)
+// 8. EMAIL VERIFICATION - CONSUME LINK
+const verifyEmail = async (req, res) => {
+    try {
+        const { token } = req.body;
+
+        if (!token || typeof token !== "string" || token.length > 512) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid verification token is required."
+            });
+        }
+
+        const userId = await consumeEmailVerificationToken(token);
+        if (!userId) {
+            return res.status(400).json({
+                success: false,
+                message: "This verification link is invalid or has expired. Request a new one."
+            });
+        }
+
+        const user = await User.findById(userId);
+        if (!user) {
+            return res.status(400).json({
+                success: false,
+                message: "This verification link is no longer valid."
+            });
+        }
+
+        if (user.emailVerified !== true) {
+            user.emailVerified = true;
+            await user.save();
+        }
+
+        await recordAuditEvent({
+            req,
+            event: "auth.email_verified",
+            actor: user
+        });
+
+        res.status(200).json({
+            success: true,
+            message: "Email verified successfully. You can now sign in."
+        });
+
+    } catch (error) {
+        console.error("Verify Email Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 9. EMAIL VERIFICATION - RESEND LINK
+const resendVerification = async (req, res) => {
+    try {
+        const { email } = req.body;
+        const genericResponse = {
+            success: true,
+            message: "If an unverified account exists for that email, a new verification link has been sent."
+        };
+
+        if (!email || typeof email !== "string" || email.length > 255) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid email address is required."
+            });
+        }
+
+        const normalizedEmail = email.toLowerCase().trim();
+        const user = await User.findOne({ email: normalizedEmail });
+
+        if (!user || user.emailVerified === true) {
+            return res.status(200).json(genericResponse);
+        }
+
+        let devVerificationUrl;
+        try {
+            const verificationUrl = await sendVerificationEmail(req, user);
+            if (isDevelopmentWithoutSmtp()) {
+                devVerificationUrl = verificationUrl;
+            }
+        } catch (emailError) {
+            console.error("Verification Email Delivery Error:", emailError.message || emailError);
+            if (process.env.NODE_ENV === "production") {
+                return res.status(200).json(genericResponse);
+            }
+        }
+
+        await recordAuditEvent({
+            req,
+            event: "auth.verification_resent",
+            target: user
+        });
+
+        const response = { ...genericResponse };
+        if (devVerificationUrl) {
+            response.devVerificationUrl = devVerificationUrl;
+        }
+
+        return res.status(200).json(response);
+
+    } catch (error) {
+        console.error("Resend Verification Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 10. INVITATION - INSPECT TOKEN
+const getInvitation = async (req, res) => {
+    try {
+        const { token } = req.query;
+
+        if (!token || typeof token !== "string" || token.length > 512) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid invitation token is required."
+            });
+        }
+
+        const invitation = await Invitation.findOne({
+            tokenHash: hashInvitationToken(token),
+            status: "pending"
+        }).lean();
+
+        if (!invitation) {
+            return res.status(404).json({
+                success: false,
+                message: "This invitation is invalid, already used, or revoked."
+            });
+        }
+
+        if (new Date(invitation.expiresAt) <= new Date()) {
+            await Invitation.updateOne(
+                { _id: invitation._id, status: "pending" },
+                { $set: { status: "expired" } }
+            );
+            return res.status(410).json({
+                success: false,
+                message: "This invitation has expired. Ask an administrator for a new one."
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            invitation: {
+                email: invitation.email,
+                role: invitation.role,
+                invitedByEmail: invitation.invitedByEmail,
+                expiresAt: invitation.expiresAt
+            }
+        });
+
+    } catch (error) {
+        console.error("Get Invitation Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 11. INVITATION - ACCEPT AND CREATE ADMIN ACCOUNT
+const acceptInvitation = async (req, res) => {
+    try {
+        const { token, name, password } = req.body;
+
+        if (!token || typeof token !== "string" || token.length > 512) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid invitation token is required."
+            });
+        }
+
+        if (!name || !password || typeof name !== "string" || typeof password !== "string") {
+            return res.status(400).json({
+                success: false,
+                message: "Name and password are required."
+            });
+        }
+
+        const trimmedName = name.trim();
+        if (trimmedName.length === 0 || trimmedName.length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Name must be between 1 and 100 characters"
+            });
+        }
+
+        if (/[<>]/.test(trimmedName)) {
+            return res.status(400).json({
+                success: false,
+                message: "Name contains invalid characters"
+            });
+        }
+
+        const passwordError = validatePassword(password);
+        if (passwordError) {
+            return res.status(400).json({
+                success: false,
+                message: passwordError
+            });
+        }
+
+        const invitation = await Invitation.findOne({
+            tokenHash: hashInvitationToken(token),
+            status: "pending"
+        });
+
+        if (!invitation) {
+            return res.status(400).json({
+                success: false,
+                message: "This invitation is invalid, already used, or revoked."
+            });
+        }
+
+        if (new Date(invitation.expiresAt) <= new Date()) {
+            invitation.status = "expired";
+            await invitation.save();
+            return res.status(410).json({
+                success: false,
+                message: "This invitation has expired. Ask an administrator for a new one."
+            });
+        }
+
+        const existingUser = await User.findOne({ email: invitation.email });
+        if (existingUser) {
+            return res.status(409).json({
+                success: false,
+                message: "An account with this email already exists. Sign in instead."
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
+        const newUser = await User.create({
+            name: trimmedName,
+            email: invitation.email,
+            password: hashedPassword,
+            role: invitation.role === "admin" ? "admin" : "user",
+            isActive: true,
+            isDemo: false,
+            // Receiving the invitation at this address proves control of it.
+            emailVerified: true
+        });
+
+        // Claim the invitation only after the user is created. The conditional
+        // update makes a double-accept race fail cleanly; the loser's account
+        // is removed again so it cannot be used.
+        const claimed = await Invitation.findOneAndUpdate(
+            { _id: invitation._id, status: "pending" },
+            {
+                $set: {
+                    status: "accepted",
+                    acceptedAt: new Date(),
+                    acceptedBy: newUser._id
+                }
+            },
+            { returnDocument: "after" }
+        );
+
+        if (!claimed) {
+            await User.deleteOne({ _id: newUser._id });
+            return res.status(409).json({
+                success: false,
+                message: "This invitation has already been used."
+            });
+        }
+
+        await recordAuditEvent({
+            req,
+            event: "invitation.accepted",
+            actor: newUser,
+            target: newUser,
+            metadata: {
+                invitationId: String(invitation._id),
+                role: newUser.role,
+                invitedBy: invitation.invitedByEmail
+            }
+        });
+
+        const accessToken = signToken(newUser);
+        const refreshToken = await issueRefreshToken(newUser, req);
+        res.cookie(COOKIE_NAME, refreshToken, getRefreshCookieOptions());
+
+        res.status(201).json({
+            success: true,
+            message: "Invitation accepted. Your account is ready.",
+            token: accessToken,
+            user: serializeUser(newUser)
+        });
+
+    } catch (error) {
+        console.error("Accept Invitation Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 12. GET USER PROFILE (PROTECTED ROUTE)
 const getProfile = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -760,6 +1176,7 @@ const getProfile = async (req, res) => {
                 role: user.role || "user",
                 isActive: user.isActive !== false,
                 isDemo: Boolean(user.isDemo),
+                emailVerified: user.emailVerified !== false,
                 created_at: user.createdAt,
                 lastLogin: user.lastLogin,
                 lastLoginIp: user.lastLoginIp,
@@ -776,7 +1193,7 @@ const getProfile = async (req, res) => {
     }
 };
 
-// 7. UPDATE PROFILE (PROTECTED ROUTE)
+// 13. UPDATE PROFILE (PROTECTED ROUTE)
 const updateProfile = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -824,7 +1241,8 @@ const updateProfile = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
-                role: user.role || "user"
+                role: user.role || "user",
+                emailVerified: user.emailVerified !== false
             }
         });
 
@@ -837,7 +1255,7 @@ const updateProfile = async (req, res) => {
     }
 };
 
-// 8. CHANGE PASSWORD (PROTECTED ROUTE)
+// 14. CHANGE PASSWORD (PROTECTED ROUTE)
 const changePassword = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -909,6 +1327,12 @@ const changePassword = async (req, res) => {
 
         res.cookie(COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
+        await recordAuditEvent({
+            req,
+            event: "auth.password_changed",
+            actor: user
+        });
+
         res.status(200).json({
             success: true,
             message: "Password changed successfully! Other sessions have been signed out.",
@@ -925,7 +1349,7 @@ const changePassword = async (req, res) => {
     }
 };
 
-// 9. GET SESSIONS & AUDIT LOG (PROTECTED ROUTE)
+// 15. LIST ACTIVE DEVICES / SESSIONS (PROTECTED ROUTE)
 const getSessions = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -938,6 +1362,25 @@ const getSessions = async (req, res) => {
             });
         }
 
+        const presentedToken = req.cookies ? req.cookies[COOKIE_NAME] : null;
+        const presentedHash = presentedToken ? hashRefreshToken(presentedToken) : null;
+        const activeRecords = await listActiveRefreshTokensForUser(userId);
+
+        const sessions = activeRecords.map((record) => ({
+            id: String(record._id),
+            device: record.userAgent || "Browser",
+            ip: record.createdByIp || "unknown",
+            createdAt: record.sessionStartedAt || record.createdAt,
+            lastUsedAt: record.lastUsedAt || record.createdAt,
+            expiresAt: record.expiresAt,
+            current: Boolean(presentedHash && record.tokenHash === presentedHash)
+        }));
+
+        const currentRecord =
+            sessions.find((session) => session.current) ||
+            sessions[0] ||
+            null;
+
         // trust proxy is configured in server.js, so req.ip is the client IP
         // (not a spoofable raw X-Forwarded-For header).
         const clientIp = req.ip || "unknown";
@@ -948,13 +1391,100 @@ const getSessions = async (req, res) => {
             currentSession: {
                 ip: clientIp,
                 device: clientDevice,
-                activeSince: user.lastLogin || new Date()
+                activeSince: user.lastLogin || new Date(),
+                sessionId: currentRecord ? currentRecord.id : null
             },
+            sessions,
             history: user.loginHistory || []
         });
 
     } catch (error) {
         console.error("Get Sessions Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 16. REVOKE ONE DEVICE SESSION (PROTECTED ROUTE)
+const revokeSession = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid session ID"
+            });
+        }
+
+        const presentedToken = req.cookies ? req.cookies[COOKIE_NAME] : null;
+        const presentedHash = presentedToken ? hashRefreshToken(presentedToken) : null;
+
+        const revoked = await revokeRefreshTokenById(userId, id);
+        if (!revoked) {
+            return res.status(404).json({
+                success: false,
+                message: "Session not found or already revoked."
+            });
+        }
+
+        const wasCurrent = Boolean(presentedHash && revoked.tokenHash === presentedHash);
+        if (wasCurrent) {
+            res.clearCookie(COOKIE_NAME, getClearRefreshCookieOptions());
+        }
+
+        await recordAuditEvent({
+            req,
+            event: "auth.session_revoked",
+            actor: req.user,
+            metadata: { sessionId: String(revoked._id), current: wasCurrent }
+        });
+
+        res.status(200).json({
+            success: true,
+            message: wasCurrent
+                ? "Current session revoked. Please sign in again."
+                : "Device signed out successfully.",
+            current: wasCurrent
+        });
+
+    } catch (error) {
+        console.error("Revoke Session Error:", error);
+        res.status(500).json({
+            success: false,
+            message: "Internal Server Error"
+        });
+    }
+};
+
+// 17. REVOKE ALL OTHER DEVICE SESSIONS (PROTECTED ROUTE)
+const revokeOtherSessions = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const presentedToken = req.cookies ? req.cookies[COOKIE_NAME] : null;
+
+        const result = presentedToken
+            ? await revokeOtherRefreshTokensForUser(userId, presentedToken)
+            : await revokeAllRefreshTokensForUser(userId);
+
+        await recordAuditEvent({
+            req,
+            event: "auth.other_sessions_revoked",
+            actor: req.user,
+            metadata: { revokedCount: result.modifiedCount || result.nModified || 0 }
+        });
+
+        res.status(200).json({
+            success: true,
+            message: "All other sessions have been signed out.",
+            revokedCount: result.modifiedCount || result.nModified || 0
+        });
+
+    } catch (error) {
+        console.error("Revoke Other Sessions Error:", error);
         res.status(500).json({
             success: false,
             message: "Internal Server Error"
@@ -970,8 +1500,14 @@ module.exports = {
     forgotPassword,
     verifyOtp,
     resetPassword,
+    verifyEmail,
+    resendVerification,
+    getInvitation,
+    acceptInvitation,
     getProfile,
     updateProfile,
     changePassword,
-    getSessions
+    getSessions,
+    revokeSession,
+    revokeOtherSessions
 };

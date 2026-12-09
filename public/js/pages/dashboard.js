@@ -210,48 +210,138 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Session History Loader
+    // Active Devices & Session History Loader
     async function loadSessionHistory() {
-        const tbody = document.getElementById('sessions-table-body');
+        const historyBody = document.getElementById('sessions-table-body');
+        const devicesBody = document.getElementById('devices-table-body');
         const activeIp = document.getElementById('active-session-ip');
         const activeDevice = document.getElementById('active-session-device');
+        const esc = (value) => window.ui.escapeHtml(value);
 
-        if (!tbody) return;
+        if (!historyBody && !devicesBody) return;
 
         const result = await window.apiClient.get('/api/auth/sessions');
 
-        if (result.ok && result.data.currentSession) {
-            const current = result.data.currentSession;
-            if (activeIp) activeIp.textContent = current.ip || 'unknown';
-            if (activeDevice) activeDevice.textContent = current.device || 'Browser';
-
-            const history = result.data.history || [];
-            if (!history.length) {
-                tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">No recorded security events.</td></tr>`;
-                return;
+        if (!result.ok || !result.data.currentSession) {
+            if (historyBody) {
+                historyBody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-3">Failed to load session history.</td></tr>`;
             }
-
-            const esc = (value) => window.ui.escapeHtml(value);
-            tbody.innerHTML = history.map(item => `
-                <tr>
-                    <td class="text-muted font-monospace">${esc(new Date(item.timestamp).toLocaleString())}</td>
-                    <td class="font-monospace">${esc(item.ip || 'unknown')}</td>
-                    <td class="text-muted">${esc(item.device || 'Browser')}</td>
-                    <td>
-                        <span class="status-chip ${item.status === 'failed' ? 'status-chip-danger' : 'status-chip-success'}">
-                            ${esc((item.status || 'unknown').toUpperCase())}
-                        </span>
-                    </td>
-                </tr>
-            `).join('');
-        } else {
-            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-danger py-3">Failed to load session history.</td></tr>`;
+            if (devicesBody) {
+                devicesBody.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-3">Failed to load active devices.</td></tr>`;
+            }
+            return;
         }
+
+        const current = result.data.currentSession;
+        if (activeIp) activeIp.textContent = current.ip || 'unknown';
+        if (activeDevice) activeDevice.textContent = current.device || 'Browser';
+
+        const sessions = result.data.sessions || [];
+        if (devicesBody) {
+            if (!sessions.length) {
+                devicesBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">No active refresh sessions.</td></tr>`;
+            } else {
+                devicesBody.innerHTML = sessions.map(session => {
+                    const started = session.createdAt ? new Date(session.createdAt).toLocaleString() : 'Unknown';
+                    const lastUsed = session.lastUsedAt ? new Date(session.lastUsedAt).toLocaleString() : 'Unknown';
+
+                    return `
+                        <tr>
+                            <td>
+                                <div class="d-flex align-items-center gap-2" style="gap: 8px;">
+                                    <i class="bi bi-laptop text-muted"></i>
+                                    <span class="text-muted small">${esc(session.device || 'Browser')}</span>
+                                    ${session.current ? '<span class="status-chip status-chip-success">THIS DEVICE</span>' : ''}
+                                </div>
+                            </td>
+                            <td class="font-monospace small">${esc(session.ip || 'unknown')}</td>
+                            <td class="text-muted small font-monospace">${esc(started)}</td>
+                            <td class="text-muted small font-monospace">${esc(lastUsed)}</td>
+                            <td class="text-end">
+                                ${session.current
+                                    ? '<span class="text-muted small">Protected</span>'
+                                    : `<button type="button" class="btn-table-action text-danger" data-session-id="${esc(session.id)}">Revoke</button>`}
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        }
+
+        const history = result.data.history || [];
+        if (!historyBody) return;
+
+        if (!history.length) {
+            historyBody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">No recorded security events.</td></tr>`;
+            return;
+        }
+
+        historyBody.innerHTML = history.map(item => `
+            <tr>
+                <td class="text-muted font-monospace">${esc(new Date(item.timestamp).toLocaleString())}</td>
+                <td class="font-monospace">${esc(item.ip || 'unknown')}</td>
+                <td class="text-muted">${esc(item.device || 'Browser')}</td>
+                <td>
+                    <span class="status-chip ${item.status === 'failed' ? 'status-chip-danger' : 'status-chip-success'}">
+                        ${esc((item.status || 'unknown').toUpperCase())}
+                    </span>
+                </td>
+            </tr>
+        `).join('');
     }
 
     const refreshSessionsBtn = document.getElementById('btn-refresh-sessions');
     if (refreshSessionsBtn) {
         refreshSessionsBtn.addEventListener('click', loadSessionHistory);
+    }
+
+    const devicesTableBody = document.getElementById('devices-table-body');
+    if (devicesTableBody) {
+        devicesTableBody.addEventListener('click', async (event) => {
+            const button = event.target.closest('button[data-session-id]');
+            if (!button) return;
+
+            if (!confirm('Sign out this device? Its refresh token will be revoked immediately.')) {
+                return;
+            }
+
+            button.disabled = true;
+            const sessionId = button.getAttribute('data-session-id');
+            const result = await window.apiClient.delete(`/api/auth/sessions/${encodeURIComponent(sessionId)}`);
+
+            if (!result.ok) {
+                button.disabled = false;
+                window.ui.showToast(result.data.message || 'Unable to revoke session', 'error');
+                return;
+            }
+
+            if (result.data.current) {
+                window.authService.clearSession();
+                window.location.href = 'login.html';
+                return;
+            }
+
+            window.ui.showToast(result.data.message || 'Device signed out', 'success');
+            loadSessionHistory();
+        });
+    }
+
+    const revokeOthersBtn = document.getElementById('btn-revoke-others');
+    if (revokeOthersBtn) {
+        revokeOthersBtn.addEventListener('click', async () => {
+            if (!confirm('Sign out every other browser session for this account?')) return;
+
+            window.ui.setLoading(revokeOthersBtn, true, 'Signing out...');
+            const result = await window.apiClient.post('/api/auth/sessions/revoke-others', {});
+            window.ui.setLoading(revokeOthersBtn, false, 'Sign Out Others');
+
+            if (result.ok) {
+                window.ui.showToast(result.data.message || 'Other sessions signed out', 'success');
+                loadSessionHistory();
+            } else {
+                window.ui.showToast(result.data.message || 'Unable to sign out other sessions', 'error');
+            }
+        });
     }
 
     // Logout Handlers
