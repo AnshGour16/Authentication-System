@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
         demoAdminBtn.addEventListener('click', () => {
             emailInput.value = 'admin@demo.com';
             passwordInput.value = 'AdminPass123!';
-            window.ui.showToast('Administrator evaluation credentials filled', 'info');
+            window.ui.showToast('Admin demo credentials filled', 'info');
         });
     }
 
@@ -25,7 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
         demoUserBtn.addEventListener('click', () => {
             emailInput.value = 'user@demo.com';
             passwordInput.value = 'UserPass123!';
-            window.ui.showToast('Standard user evaluation credentials filled', 'info');
+            window.ui.showToast('Standard user demo credentials filled', 'info');
         });
     }
 

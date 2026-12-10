@@ -31,7 +31,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     if (!token) {
-        if (subtitle) subtitle.textContent = 'Enter your email address to request a new verification link.';
+        if (emailFromQuery) {
+            if (subtitle) subtitle.textContent = 'Check your inbox to activate your account.';
+            showStatus(
+                `We sent a verification link to ${emailFromQuery}. If it is not there within a minute, check Spam or request a new link below.`,
+                'success'
+            );
+        } else if (subtitle) {
+            subtitle.textContent = 'Enter your email address to request a new verification link.';
+        }
         showResend();
         return;
     }
