@@ -191,8 +191,12 @@ app.use(express.static(publicDir, {
     setHeaders(res, filePath) {
         if (filePath.includes(`${path.sep}vendor${path.sep}`)) {
             res.setHeader("Cache-Control", "public, max-age=604800");
-        } else if (/\.(css|js|svg|png|jpg|jpeg|gif|webp|woff2?|ttf|ico)$/i.test(filePath)) {
-            res.setHeader("Cache-Control", "public, max-age=3600");
+        } else if (/\.(css|js)$/i.test(filePath)) {
+            // Unhashed app assets must revalidate so a deployment is visible
+            // immediately instead of serving hour-old JavaScript.
+            res.setHeader("Cache-Control", "no-cache");
+        } else if (/\.(svg|png|jpg|jpeg|gif|webp|woff2?|ttf|ico)$/i.test(filePath)) {
+            res.setHeader("Cache-Control", "public, max-age=86400");
         } else {
             res.setHeader("Cache-Control", "no-cache");
         }
