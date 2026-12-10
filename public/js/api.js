@@ -30,7 +30,8 @@ const apiClient = {
             const config = {
                 ...requestOptions,
                 headers,
-                credentials: 'same-origin'
+                credentials: 'same-origin',
+                cache: 'no-store'
             };
 
             if (config.body && typeof config.body === 'object') {

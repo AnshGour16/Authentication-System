@@ -99,6 +99,14 @@ app.get("/api/docs.json", (req, res) => {
     res.json(openapi);
 });
 
+// API responses are user-specific and must never be reused from the browser
+// cache. Without this, revalidated GETs can return 304 with no body, which
+// leaves dashboards showing zeroed stats until a hard refresh.
+app.use("/api", (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+});
+
 // General API Rate Limiting
 app.use("/api", apiLimiter);
 

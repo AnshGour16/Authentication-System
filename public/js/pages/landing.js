@@ -12,13 +12,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         const user = window.authService.getUser();
         const isAdmin = user && user.role === 'admin';
         const targetUrl = isAdmin ? 'admin.html' : 'dashboard.html';
-        const roleLabel = isAdmin ? 'Administrator' : 'Dashboard';
         const esc = (value) => (window.ui ? window.ui.escapeHtml(value) : String(value ?? ''));
 
         authActions.innerHTML = `
-            <a href="${targetUrl}" class="btn-primary-sm">
+            <a href="${targetUrl}" class="btn-primary-sm nav-account-btn">
                 <i class="bi bi-${isAdmin ? 'shield-lock' : 'person-circle'}"></i>
-                <span>${esc(user.name || 'Account')} (${roleLabel})</span>
+                <span>${esc(user.name || 'Account')}</span>
             </a>
             <button type="button" id="landing-logout-btn" class="btn-outline-sm">
                 <i class="bi bi-box-arrow-right"></i>
